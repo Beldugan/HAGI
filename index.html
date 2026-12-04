@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>DRONA – simulator sferă hibridă sol–aer</title>
+<style>
+  :root { --bg: rgba(12, 20, 33, .78); --fg: #e8eef7; --mut: #9fb0c8; --acc: #ffb340; --ok: #6fdc8c; --bad: #ff6b6b; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); }
+  #c { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  .panel { position: absolute; background: var(--bg); border: 1px solid rgba(255,255,255,.08); border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(4px); }
+  #hud { top: 12px; left: 12px; min-width: 210px; font-size: 13px; line-height: 1.55; }
+  #hud .row { display: flex; justify-content: space-between; gap: 14px; }
+  #hud .k { color: var(--mut); }
+  #hud .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  #mode { font-size: 15px; font-weight: 700; letter-spacing: .5px; margin-bottom: 4px; }
+  .bar { height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
+  .bar > i { display: block; height: 100%; background: var(--ok); width: 100%; transition: width .2s; }
+  #help { bottom: 12px; left: 12px; font-size: 12px; line-height: 1.6; max-width: 360px; }
+  #help b { color: var(--acc); font-weight: 600; }
+  #help .t { font-weight: 700; margin-bottom: 2px; }
+  #map { top: 12px; right: 12px; padding: 6px; }
+  #map canvas { display: block; border-radius: 6px; }
+  #map .cap { font-size: 11px; color: var(--mut); text-align: center; margin-top: 3px; }
+  #toast { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 700; padding: 10px 18px; border-radius: 10px; background: var(--bg); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #touch { position: absolute; bottom: 14px; right: 14px; display: none; gap: 10px; }
+  #touch .pad { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 6px; }
+  #touch button { background: var(--bg); color: var(--fg); border: 1px solid rgba(255,255,255,.15); border-radius: 10px; font-size: 13px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #touch button:active, #touch button.on { background: rgba(255,179,64,.35); }
+  #hidehelp { position: absolute; bottom: 12px; left: 12px; display: none; }
+  @media (pointer: coarse) { #touch { display: flex; } #help { display: none; } #hidehelp { display: block; } }
+  #gate { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, #1d3352, #0b1220 70%); }
+  #gate form { width: min(340px, 88vw); background: var(--bg); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 22px; text-align: center; }
+  #gate h1 { font-size: 20px; margin: 0 0 4px; } #gate p { color: var(--mut); font-size: 13px; margin: 0 0 14px; }
+  #gate input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 11px 12px; border-radius: 9px; border: 1px solid rgba(255,255,255,.2); background: #0e1a2b; color: var(--fg); }
+  #gate button { margin-top: 10px; width: 100%; font-size: 15px; font-weight: 700; padding: 11px; border: 0; border-radius: 9px; background: var(--acc); color: #1b1300; cursor: pointer; }
+  #gate .err { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 8px; }
+  body.locked #hud, body.locked #map, body.locked #help, body.locked #touch, body.locked #mis, body.locked #res { visibility: hidden; }
+  #mis { top: 230px; right: 12px; width: 236px; font-size: 12.5px; line-height: 1.5; display: block; }
+  #mis .st { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  #mis .row { display: flex; justify-content: space-between; gap: 10px; }
+  #mis .k { color: var(--mut); } #mis .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #mis ul { margin: 6px 0 0; padding-left: 16px; max-height: 120px; overflow: auto; }
+  #mis li { margin: 1px 0; }
+  #mis .go { margin-top: 8px; width: 100%; padding: 8px; font-size: 13px; font-weight: 700; border: 0; border-radius: 8px; background: var(--acc); color: #1b1300; cursor: pointer; }
+  #mis .row2 { display: flex; gap: 6px; } #mis .row2 button { flex: 1; background: rgba(255,255,255,.1); color: var(--fg); }
+  #mis select { width: 100%; padding: 6px; margin-bottom: 6px; border-radius: 8px; background: #1d2430; color: var(--fg); border: 1px solid rgba(255,255,255,.18); font-size: 12.5px; }
+  #mis #misSeed { text-align: right; max-width: 140px; }
+  #res { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(720px, 94vw); display: none; z-index: 30; font-size: 12.5px; }
+  #res table { width: 100%; border-collapse: collapse; margin: 6px 0; font-variant-numeric: tabular-nums; }
+  #res th, #res td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.12); text-align: left; }
+  #res .ok { color: #6fdc8c; font-weight: 700; } #res .bad { color: #ff6b6b; font-weight: 700; }
+  #res .go { margin-top: 8px; padding: 7px 14px; border: 0; border-radius: 8px; background: var(--acc); color: #1b1300; font-weight: 700; cursor: pointer; }
+  body.beacon #mis { box-shadow: 0 0 0 2px #ff7a00, 0 0 24px #ff7a0088; }
+</style>
+</head>
+<body class="locked">
+<div id="gate"><form id="gateForm" autocomplete="off">
+  <h1>DRONA – simulator</h1>
+  <p>Acces protejat. Introdu parola.</p>
+  <input id="gatePw" type="password" placeholder="Parolă" aria-label="Parolă" autofocus>
+  <button type="submit">Intră</button>
+  <div class="err" id="gateErr"></div>
+</form></div>
+<canvas id="c"></canvas>
+
+<div id="hud" class="panel">
+  <div id="mode">SOL</div>
+  <div class="row"><span class="k">Viteză</span><span class="v" id="spd">0 km/h</span></div>
+  <div class="row"><span class="k">Altitudine</span><span class="v" id="alt">0.00 m</span></div>
+  <div class="row"><span class="k">EDF 70 mm</span><span class="v" id="thr">0 %</span></div>
+  <div class="row"><span class="k">EDF 30 mm (S / D)</span><span class="v" id="sthr">0 / 0 %</span></div>
+  <div class="row"><span class="k">Putere</span><span class="v" id="pwr">15 W</span></div>
+  <div class="row"><span class="k">Baterie</span><span class="v" id="bat">100 %</span></div>
+  <div class="bar"><i id="batbar"></i></div>
+  <div class="row"><span class="k">Autonomie la regimul actual</span><span class="v" id="rem">–</span></div>
+  <div class="row"><span class="k">Radar / Autonom</span><span class="v" id="flags">ON / OFF</span></div>
+</div>
+
+<div id="map" class="panel"><canvas id="mapc" width="190" height="190"></canvas><div class="cap" id="mapCap">Hartă radar (12 m) · înainte = sus</div></div>
+
+<div id="help" class="panel">
+  <div class="t">Comenzi</div>
+  <div><b>W / S</b> înainte / înapoi &nbsp; <b>A / D</b> virare</div>
+  <div><b>Spațiu</b> urcare (decolare) &nbsp; <b>Shift</b> coborâre</div>
+  <div><b>Q / E</b> deplasare laterală (în aer)</div>
+  <div><b>J</b> salt peste obstacol &nbsp; <b>M</b> mod autonom (sol)</div>
+  <div><b>R</b> radar &nbsp; <b>C</b> cameră (urmărire / FPV / sus / plan) &nbsp; <b>X</b> reset</div>
+  <div><b>B</b> exterior ↔ clădire &nbsp; <b>N</b> clădire nouă &nbsp; <b>G</b> misiune: caută obiect portocaliu &gt; 1,6 m &nbsp; <b>T</b> rulează testele celor 5 scenarii</div>
+  <div style="color:var(--mut);margin-top:4px">Sferă Ø210 mm · ~0,9 kg · EDF 70 mm + 2× EDF 30 mm · 2× radar 60 GHz. Valorile de masă, tracțiune și putere sunt estimări din proiect.</div>
+</div>
+
+<div id="mis" class="panel">
+  <div class="k" style="margin-bottom:2px">Misiune predefinită</div>
+  <select id="scn"><option value="cladire">1 · Verificare clădire (birouri)</option><option value="depozit">2 · Hală logistică</option><option value="parcare">3 · Parcare subterană</option><option value="strada">4 · Intersecție urbană</option><option value="metrou">5 · Stație de metrou</option><option value="random">Clădire aleatoare</option></select>
+  <div class="st" id="misState">Misiune: în așteptare</div>
+  <div class="row"><span class="k">Timp misiune</span><span class="v" id="misT">0.0 s</span></div>
+  <div class="row"><span class="k">Zonă explorată</span><span class="v" id="misCov">0 %</span></div>
+  <div class="row"><span class="k">Distanță la țintă</span><span class="v" id="misD">–</span></div>
+  <div class="row"><span class="k">Locație</span><span class="v" id="misSeed">–</span></div>
+  <ul id="misLog"></ul>
+  <button class="go" id="misGo">Pornește misiunea (G)</button>
+  <div class="row2"><button class="go" id="misNew">Clădire nouă (N)</button><button class="go" id="misExt">Exterior (B)</button></div>
+  <button class="go" id="misAll" style="background:rgba(255,255,255,.14);color:var(--fg)">Rulează toate testele (T)</button>
+</div>
+<div id="res" class="panel"><div class="st">Testare automată – 5 scenarii</div><table id="resT"></table><div id="resNote" class="k"></div><button class="go" id="resX">Închide</button></div>
+<div id="toast"></div>
+
+<div id="touch">
+  <div class="pad">
+    <button data-k="KeyQ">Q</button><button data-k="KeyW">▲</button><button data-k="KeyE">E</button>
+    <button data-k="KeyA">◀</button><button data-k="KeyJ">Salt</button><button data-k="KeyD">▶</button>
+    <button data-k="KeyR" data-tap="1">Radar</button><button data-k="KeyS">▼</button><button data-k="KeyC" data-tap="1">Cam</button>
+  </div>
+  <div class="pad" style="grid-template-columns: 64px; grid-template-rows: repeat(3, 52px);">
+    <button data-k="Space">Sus</button><button data-k="KeyM" data-tap="1">Auto</button><button data-k="ShiftLeft">Jos</button>
+  </div>
+  <div class="pad" style="grid-template-columns: 64px; grid-template-rows: repeat(3, 52px);">
+    <button data-k="KeyB" data-tap="1">Clădire</button><button data-k="KeyN" data-tap="1">Nouă</button><button data-k="KeyG" data-tap="1">Misiune</button><button data-k="KeyT" data-tap="1">Teste</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ------------------------------------------------------------------
+//  Parametri fizici (din proiectul DRONA v0.1 – estimări)
+// ------------------------------------------------------------------
+const P = {
+  R: 0.105,              // raza sferei [m]
+  m: 0.90,               // masa totală [kg]
+  mEffRoll: 1.02,        // masa efectivă la rostogolire (inerția cuștii)
+  g: 9.81,
+  Tmax: 15.98,           // tracțiune max EDF 70 mm [N] (~1630 g după pierderile la palete)
+  Pmax: 1000,            // putere max EDF 70 mm [W] (estimare)
+  sTmax: 2.0,            // tracțiune max per EDF 30 mm [N] (~204 g)
+  sPmax: 145,            // putere max per EDF 30 mm [W]
+  sLever: 0.047,         // brațul EDF 30 mm față de centru [m]
+  Pel: 15,               // electronică [W]
+  Ewh: 17.8,             // energie utilizabilă [Wh] (2× 4S 750 mAh, 80%)
+  crr: 0.05,             // coeficient rezistență la rulare
+  cvRoll: 0.25,          // pierderi vâscoase la rulare
+  cdA: 0.0087,           // Cd·A sferă
+  cvAir: 0.6,            // amortizare liniară în aer
+  maxTilt: 0.35,         // înclinare max în aer [rad] (~20°)
+  radarRange: 12, radarFov: THREE.MathUtils.degToRad(130), radarYaw: THREE.MathUtils.degToRad(45)
+};
+
+// ------------------------------------------------------------------
+//  Scena
+// ------------------------------------------------------------------
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9cc4e4);
+scene.fog = new THREE.Fog(0x9cc4e4, 25, 70);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 200);
+
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(8, 14, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 50 });
+scene.add(sun, sun.target);
+
+// ---------- Teren (dealuri netede) ----------
+let WORLD = 'ext';   // 'ext' = teren deschis, 'bld' = clădire
+const extGroup = new THREE.Group(), bldGroup = new THREE.Group();
+scene.add(extGroup, bldGroup); bldGroup.visible = false;
+function terrainH(x, z) {
+  if (WORLD === 'bld') return 0;
+  return 0.55 * Math.exp(-((x - 9) ** 2 + (z - 9) ** 2) / 20)
+       + 0.35 * Math.exp(-((x + 10) ** 2 + (z - 14) ** 2) / 30)
+       + 0.25 * Math.exp(-((x - 14) ** 2 + (z + 10) ** 2) / 12);
+}
+{
+  const S = 90, N = 180;
+  const geo = new THREE.PlaneGeometry(S, S, N, N);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, terrainH(pos.getX(i), pos.getZ(i)));
+  geo.computeVertexNormals();
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#6f8f55'; cx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i++) { cx.fillStyle = `rgba(${40 + Math.random() * 40},${70 + Math.random() * 50},${30 + Math.random() * 30},.35)`; cx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+  cx.strokeStyle = 'rgba(255,255,255,.22)'; cx.lineWidth = 2; cx.strokeRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(S / 2, S / 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex }));
+  ground.receiveShadow = true;
+  extGroup.add(ground);
+}
+
+// ---------- Obstacole (cutii) ----------
+let obstacles = [];   // {mesh, min:Vector3, max:Vector3}
+const extObstacles = obstacles;
+const boxDefs = [
+  // x, z, w, d, h, culoare
+  [3, 4, 0.6, 0.6, 0.5, 0xb07a45], [3.8, 4.3, 0.5, 0.5, 0.35, 0xa86f3c], [-3, 6, 0.8, 0.4, 0.3, 0xb07a45],
+  [0, 10, 6, 0.25, 1.2, 0x8d9aa8], [-4.5, 12, 0.25, 4, 1.2, 0x8d9aa8], [4.5, 12, 0.25, 4, 1.2, 0x8d9aa8],
+  [-6, 0, 2.2, 1.4, 0.8, 0x6e7f91],   // platformă de aterizare
+  [7, -3, 0.5, 0.5, 2.6, 0xc9c2b2], [9, -6, 0.5, 0.5, 2.0, 0xc9c2b2], [5, -8, 0.5, 0.5, 3.0, 0xc9c2b2],
+  [-8, -7, 3, 0.3, 0.6, 0x9a6b4a], [-8, -9.5, 3, 0.3, 0.6, 0x9a6b4a],
+  [0, -5, 1.2, 1.2, 0.18, 0x55606e],  // treaptă joasă
+];
+for (const [x, z, w, d, h, col] of boxDefs) {
+  const y0 = terrainH(x, z) - 0.02;
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: col, roughness: .85 }));
+  mesh.position.set(x, y0 + h / 2, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  extGroup.add(mesh);
+  obstacles.push({ mesh, min: new THREE.Vector3(x - w / 2, y0, z - d / 2), max: new THREE.Vector3(x + w / 2, y0 + h, z + d / 2) });
+}
+// marcaj H pe platformă
+{
+  const p = obstacles[6];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
+  c.fillStyle = '#6e7f91'; c.fillRect(0, 0, 128, 128); c.strokeStyle = '#ffd34d'; c.lineWidth = 8; c.beginPath(); c.arc(64, 64, 52, 0, 7); c.stroke();
+  c.fillStyle = '#ffd34d'; c.font = 'bold 72px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('H', 64, 68);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshLambertMaterial({ map: tex }));
+  pad.rotation.x = -Math.PI / 2; pad.position.set(p.mesh.position.x, p.max.y + 0.002, p.mesh.position.z); extGroup.add(pad);
+}
+
+
+// ------------------------------------------------------------------
+//  LUMI DE MISIUNE: clădire aleatoare + 5 scenarii urbane predefinite
+// ------------------------------------------------------------------
+function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const BLD = { W: 24, D: 16, H: 2.6, wall: 0.15, door: 1.1, seed: 0, scen: null, name: '', start: new THREE.Vector3(), startYaw: 0, obstacles: [], rooms: [], sky: 0x2a3240 };
+const ORANGE = 0xff7a00;
+const matCache = {};
+function mat(color, rough = .85, emissive = 0) {
+  const k = color + '_' + rough + '_' + emissive;
+  return matCache[k] || (matCache[k] = new THREE.MeshStandardMaterial({ color, roughness: rough, emissive }));
+}
+const orangeMat = new THREE.MeshStandardMaterial({ color: ORANGE, roughness: .5, emissive: 0x331400 });
+function clearWorld() { for (const ch of [...bldGroup.children]) { bldGroup.remove(ch); ch.geometry?.dispose(); } BLD.obstacles = []; }
+function setFloor(W, D, base, line, tile = 1, marks) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
+  c.fillStyle = base; c.fillRect(0, 0, 128, 128); c.strokeStyle = line; c.lineWidth = 2; c.strokeRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set((W + 4) / tile, (D + 4) / tile); tex.colorSpace = THREE.SRGBColorSpace;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W + 4, D + 4), new THREE.MeshLambertMaterial({ map: tex }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; bldGroup.add(floor);
+  for (const m of marks || []) {   // marcaje pe sol (benzi de circulație, locuri de parcare) – doar vizuale
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(m[2], m[3]), new THREE.MeshBasicMaterial({ color: m[4] || 0xf2f2f2 }));
+    g.rotation.x = -Math.PI / 2; g.position.set(m[0], 0.004, m[1]); bldGroup.add(g);
+  }
+}
+function addBox(x0, z0, x1, z1, h, material, kind, extra = {}) {
+  const obs = BLD.obstacles;
+  if (typeof material === 'number') material = mat(material);
+  const w = x1 - x0, d = z1 - z0;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set((x0 + x1) / 2, h / 2, (z0 + z1) / 2); m.castShadow = m.receiveShadow = true; bldGroup.add(m);
+  const o = Object.assign({ mesh: m, min: new THREE.Vector3(x0, 0, z0), max: new THREE.Vector3(x1, h, z1), kind, hits: 0, orange: false,
+    hmin: new THREE.Vector3(1e9, 1e9, 1e9), hmax: new THREE.Vector3(-1e9, -1e9, -1e9), id: obs.length }, extra);
+  obs.push(o); return o;
+}
+const boxC = (x, z, w, d, h, material, kind, extra) => addBox(x - w / 2, z - d / 2, x + w / 2, z + d / 2, h, material, kind, extra);
+function perimeter(W, D, h, color, t = 0.2) {
+  const W2 = W / 2, D2 = D / 2;
+  addBox(-W2 - t, -D2 - t, W2 + t, -D2, h, color, 'wall'); addBox(-W2 - t, D2, W2 + t, D2 + t, h, color, 'wall');
+  addBox(-W2 - t, -D2, -W2, D2, h, color, 'wall'); addBox(W2, -D2, W2 + t, D2, h, color, 'wall');
+}
+const target = (x, z, w, d, h, name) => (BLD.target = boxC(x, z, w, d, h, orangeMat, 'target', { orange: true, name }));
+const decoyOrange = (x, z, w, d, h, name) => boxC(x, z, w, d, h, orangeMat, 'decoy', { orange: true, name });
+const tallOther = (x, z, w, d, h, color, name) => boxC(x, z, w, d, h, color, 'tall', { name });
+
+// ---------- Clădire de birouri generată aleator ----------
+function buildBuilding(seed) {
+  const r = rng(seed); BLD.seed = seed; clearWorld();
+  BLD.W = 24; BLD.D = 16; BLD.sky = 0x2a3240; BLD.name = 'Clădire de birouri #' + seed;
+  setFloor(BLD.W, BLD.D, '#cfd3d6', '#b7bcc0');
+  const W2 = BLD.W / 2, D2 = BLD.D / 2, T = BLD.wall, H = BLD.H;
+  const wallMat = mat(0xe9e4da, .9);
+  const box = addBox;
+  perimeter(BLD.W, BLD.D, H, 0xe9e4da, T);
+  const cols = [[-12, -4], [-4, 4], [4, 12]], rows = [[-8, 0], [0, 8]];
+  const rooms = []; for (let ci = 0; ci < 3; ci++) for (let ri = 0; ri < 2; ri++) rooms.push({ ci, ri, x0: cols[ci][0], x1: cols[ci][1], z0: rows[ri][0], z1: rows[ri][1] });
+  BLD.rooms = rooms;
+  const edges = [];
+  for (let ri = 0; ri < 2; ri++) for (let ci = 0; ci < 2; ci++) edges.push({ a: ci * 2 + ri, b: (ci + 1) * 2 + ri, vert: true, x: cols[ci][1], z0: rows[ri][0], z1: rows[ri][1] });
+  for (let ci = 0; ci < 3; ci++) edges.push({ a: ci * 2, b: ci * 2 + 1, vert: false, z: 0, x0: cols[ci][0], x1: cols[ci][1] });
+  for (const e of edges) e.door = r() < 0.7;
+  const conn = () => { const seen = new Set([0]), st = [0]; while (st.length) { const n = st.pop(); for (const e of edges) if (e.door && (e.a === n || e.b === n)) { const m = e.a === n ? e.b : e.a; if (!seen.has(m)) { seen.add(m); st.push(m); } } } return seen.size === 6; };
+  while (!conn()) edges[Math.floor(r() * edges.length)].door = true;
+  const doors = [];
+  for (const e of edges) {
+    if (e.vert) {
+      const zc = e.door ? e.z0 + 1.2 + r() * (8 - 2.4) : null;
+      if (e.door) { doors.push(new THREE.Vector2(e.x, zc)); box(e.x - T / 2, e.z0, e.x + T / 2, zc - BLD.door / 2, H, wallMat, 'wall'); box(e.x - T / 2, zc + BLD.door / 2, e.x + T / 2, e.z1, H, wallMat, 'wall'); }
+      else box(e.x - T / 2, e.z0, e.x + T / 2, e.z1, H, wallMat, 'wall');
+    } else {
+      const xc = e.door ? e.x0 + 1.2 + r() * (8 - 2.4) : null;
+      if (e.door) { doors.push(new THREE.Vector2(xc, e.z)); box(e.x0, e.z - T / 2, xc - BLD.door / 2, e.z + T / 2, H, wallMat, 'wall'); box(xc + BLD.door / 2, e.z - T / 2, e.x1, e.z + T / 2, H, wallMat, 'wall'); }
+      else box(e.x0, e.z - T / 2, e.x1, e.z + T / 2, H, wallMat, 'wall');
+    }
+  }
+  const startRoom = Math.floor(r() * 6);
+  const sr = rooms[startRoom];
+  BLD.start.set((sr.x0 + sr.x1) / 2, R, (sr.z0 + sr.z1) / 2); BLD.startYaw = r() * Math.PI * 2;
+  const placed = [];
+  function place(room, w, d, margin = 0.45) {
+    for (let k = 0; k < 60; k++) {
+      const x = room.x0 + 0.2 + w / 2 + r() * (8 - 0.4 - w), z = room.z0 + 0.2 + d / 2 + r() * (8 - 0.4 - d);
+      if (doors.some(p => Math.hypot(p.x - x, p.y - z) < 1.3 + Math.max(w, d) / 2)) continue;
+      if (Math.hypot(x - BLD.start.x, z - BLD.start.z) < 1.4 + Math.max(w, d) / 2) continue;
+      if (placed.some(q => Math.abs(q.x - x) < (q.w + w) / 2 + margin && Math.abs(q.z - z) < (q.d + d) / 2 + margin)) continue;
+      placed.push({ x, z, w, d }); return { x, z };
+    }
+    return null;
+  }
+  const pal = [0x8a8f99, 0x8b5a2b, 0x3b5b8c, 0x4f7a4f, 0xd8d8d8, 0x6b4c7a];
+  for (const room of rooms) {
+    const n = 2 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) {
+      const w = 0.4 + r() * 1.1, d = 0.4 + r() * 1.1, h = 0.4 + r() * 0.7;
+      const p = place(room, w, d); if (!p) continue;
+      box(p.x - w / 2, p.z - d / 2, p.x + w / 2, p.z + d / 2, h, pal[Math.floor(r() * pal.length)], 'furn');
+    }
+  }
+  const types = [['dulap portocaliu', 0.6, 0.45, 1.85], ['stâlp portocaliu', 0.25, 0.25, 1.75], ['grindă portocalie culcată', 1.9, 0.3, 0.35], ['panou portocaliu', 1.75, 0.12, 1.0]];
+  const others = rooms.map((_, i) => i).filter(i => i !== startRoom);
+  const tr = rooms[others[Math.floor(r() * others.length)]];
+  let tt = [...types[Math.floor(r() * types.length)]];
+  if (r() < 0.5) [tt[1], tt[2]] = [tt[2], tt[1]];
+  let p = place(tr, tt[1], tt[2], 0.7);
+  if (!p) p = { x: (tr.x0 + tr.x1) / 2, z: (tr.z0 + tr.z1) / 2 };
+  target(p.x, p.z, tt[1], tt[2], tt[3], tt[0]);
+  for (let i = 0; i < 2; i++) {
+    const w = 0.35 + r() * 0.5, d = 0.35 + r() * 0.5, h = 0.3 + r() * 0.7;
+    const q = place(rooms[Math.floor(r() * 6)], w, d); if (!q) continue;
+    decoyOrange(q.x, q.z, w, d, h, 'obiect portocaliu mic');
+  }
+  for (let i = 0; i < 2; i++) {
+    const w = 0.6, d = 0.5, h = 1.9 + r() * 0.3;
+    const q = place(rooms[Math.floor(r() * 6)], w, d); if (!q) continue;
+    tallOther(q.x, q.z, w, d, h, r() < 0.5 ? 0x2e5c9a : 0x777f88, 'dulap înalt');
+  }
+}
+
+// ---------- Scenarii urbane predefinite ----------
+const SCENARIOS = [
+  { id: 'cladire', name: 'Verificare clădire – birouri', place: 'Clădire de birouri, 6 încăperi', stim: 'stâlp portocaliu 1,75 m',
+    build() { buildBuilding(7919); BLD.name = this.name; } },
+  { id: 'depozit', name: 'Hală logistică', place: 'Depozit cu rafturi înalte, culoare de 2,5 m', stim: 'stivă de cutii portocalii 1,80 m',
+    build() {
+      clearWorld(); BLD.W = 26; BLD.D = 18; BLD.sky = 0x262b33; BLD.name = this.name;
+      setFloor(26, 18, '#9a9d9f', '#8d9092', 2, [[0, -7.4, 24, 0.12, 0xf2c94c], [0, 7.6, 24, 0.12, 0xf2c94c]]);
+      perimeter(26, 18, 4, 0xbfc4c8);
+      for (const z of [-5, -1.5, 2, 5.5]) { addBox(-10, z - 0.5, -1, z + 0.5, 2.4, 0x2f5f9e, 'furn'); addBox(1.5, z - 0.5, 10.5, z + 0.5, 2.4, 0x2f5f9e, 'furn'); }
+      for (const p of [[-7, -3.6, 1.2, 0.8, 0.9], [3, -0.2, 1.2, 0.8, 0.4], [-4, 3.0, 1.2, 0.8, 1.1], [6.5, 6.6, 1.2, 0.8, 0.6], [-11.5, 2.2, 1.2, 0.8, 1.2]]) boxC(p[0], p[1], p[2], p[3], p[4], 0x8b5a2b, 'furn');
+      tallOther(11.8, -6.0, 1.2, 2.2, 2.1, 0xf2c94c, 'motostivuitor galben');
+      tallOther(0.25, -7.8, 0.4, 0.4, 4.0, 0x7d858f, 'stâlp de hală');
+      decoyOrange(-6.0, -3.25, 0.6, 0.6, 0.5, 'ladă portocalie mică'); decoyOrange(0.25, 4.0, 0.6, 0.6, 0.6, 'ladă portocalie mică');
+      target(8.0, 3.3, 0.9, 0.9, 1.8, 'stivă de cutii portocalii');
+      BLD.start.set(-11.5, R, -7.5); BLD.startYaw = Math.PI / 2;
+    } },
+  { id: 'parcare', name: 'Parcare subterană', place: 'Parcare cu stâlpi și mașini parcate', stim: 'dulap de incendiu portocaliu 1,80 m',
+    build() {
+      clearWorld(); BLD.W = 28; BLD.D = 18; BLD.sky = 0x1b1f26; BLD.name = this.name;
+      const marks = []; for (let x = -13; x <= 13; x += 2.4) { marks.push([x, 6.6, 0.1, 4.6]); marks.push([x, -6.6, 0.1, 4.6]); }
+      marks.push([0, 0, 26, 0.12, 0xf2c94c]);
+      setFloor(28, 18, '#5d6166', '#54585c', 2, marks);
+      perimeter(28, 18, 2.6, 0x9aa0a6);
+      for (const x of [-8, -2, 4, 10]) for (const z of [-3, 3]) boxC(x, z, 0.5, 0.5, 2.6, 0xb9bec4, 'wall');
+      const cars = [0xc0392b, 0x2c3e50, 0xbdc3c7, 0x1f6fb2, 0x27ae60, 0x7f8c8d, 0x34495e, 0xecf0f1];
+      [-11.8, -9.4, -4.6, -2.2, 1.4, 3.8, 6.0, 10.8].forEach((x, i) => boxC(x, 6.7, 1.8, 4.2, 1.45, cars[i % cars.length], 'furn'));
+      [-12.0, -7.0, -4.6, 0.2, 2.6, 7.4, 9.8, 12.2].forEach((x, i) => boxC(x, -6.7, 1.8, 4.2, 1.45, cars[(i + 3) % cars.length], 'furn'));
+      decoyOrange(-4.0, 0.0, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(-3.4, 0.7, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(2.0, -1.0, 0.3, 0.3, 0.7, 'con rutier');
+      decoyOrange(-13.4, -0.5, 0.5, 1.0, 0.6, 'cutie de nisip portocalie');
+      tallOther(13.6, 0, 0.4, 0.8, 1.9, 0x7f8c8d, 'tablou electric gri');
+      target(8.4, 8.6, 0.8, 0.35, 1.8, 'dulap de incendiu portocaliu');
+      BLD.start.set(-12.5, R, 0); BLD.startYaw = Math.PI / 2;
+    } },
+  { id: 'strada', name: 'Intersecție urbană', place: 'Stradă cu blocuri, mașini, stâlpi, copaci', stim: 'gard de șantier portocaliu 2,0 m',
+    build() {
+      clearWorld(); BLD.W = 32; BLD.D = 24; BLD.sky = 0x9cc4e4; BLD.name = this.name;
+      const marks = []; for (let x = -15; x <= 15; x += 3) if (Math.abs(x) > 5) marks.push([x, 0, 1.6, 0.15]);
+      for (let z = -11; z <= 11; z += 3) if (Math.abs(z) > 4) marks.push([0, z, 0.15, 1.6]);
+      for (let i = -4; i <= 4; i++) { marks.push([i * 0.9, -4.6, 0.5, 1.4]); marks.push([-5.6, i * 0.8, 1.4, 0.45]); }
+      setFloor(32, 24, '#55595e', '#4f5358', 4, marks);
+      perimeter(32, 24, 1.5, 0x9da3a8);
+      for (const b of [[-16, -12, -5, -4], [5, -12, 16, -4], [-16, 4, -5, 12], [5, 4, 16, 12]]) addBox(b[0], b[1], b[2], b[3], 8, 0xc9b8a0, 'wall');
+      const cars = [0xc0392b, 0x2c3e50, 0xbdc3c7, 0x1f6fb2, 0x27ae60, 0xf1c40f];
+      [-13, -8.5, 8, 12.5].forEach((x, i) => boxC(x, -3.0, 4.2, 1.8, 1.45, cars[i], 'furn'));
+      [-12, 9.5].forEach((x, i) => boxC(x, 3.0, 4.2, 1.8, 1.45, cars[i + 4], 'furn'));
+      boxC(3.05, 8.0, 2.5, 6.0, 3.0, 0x1f6fb2, 'tall', { name: 'autobuz' });
+      boxC(-2.5, -7.5, 2.0, 5.0, 2.4, 0xecf0f1, 'tall', { name: 'dubă albă' });
+      for (const p of [[-4.6, -4.6], [4.6, -4.6], [-4.6, 4.6], [4.6, 4.6]]) tallOther(p[0], p[1], 0.2, 0.2, 4.5, 0x6c737a, 'stâlp de iluminat');
+      tallOther(-11, 3.7, 0.35, 0.35, 3.0, 0x6b4a2b, 'copac'); tallOther(11, -3.7, 0.35, 0.35, 3.0, 0x6b4a2b, 'copac');
+      boxC(-3.2, 5.2, 1.6, 0.5, 0.5, 0x6b4a2b, 'furn'); boxC(13.5, 3.6, 0.5, 0.5, 0.9, 0x2e7d32, 'furn');
+      decoyOrange(-1.0, 1.2, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(0.2, 1.6, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(1.4, 2.0, 0.3, 0.3, 0.7, 'con rutier');
+      decoyOrange(12.0, -1.6, 0.8, 0.6, 1.1, 'container reciclare portocaliu');
+      target(-4.45, -10.2, 0.12, 2.0, 1.0, 'gard de șantier portocaliu');
+      BLD.start.set(-14.0, R, 0.8); BLD.startYaw = Math.PI / 2;
+    } },
+  { id: 'metrou', name: 'Stație de metrou', place: 'Peron cu coloane, bănci, automate, chioșc', stim: 'stâlp informativ portocaliu 2,0 m',
+    build() {
+      clearWorld(); BLD.W = 34; BLD.D = 12; BLD.sky = 0x232a33; BLD.name = this.name;
+      setFloor(34, 12, '#b9b4aa', '#aaa59b', 1.5, [[0, 2.65, 34, 0.25, 0xf2c94c]]);
+      perimeter(34, 12, 4, 0xd9d4c8);
+      addBox(-17, 2.8, 17, 3.0, 1.6, 0x8fb8c9, 'wall');          // uși de peron (barieră spre linie)
+      for (const x of [-12, -6, 0, 6, 12]) boxC(x, 0, 0.6, 0.6, 4.0, 0xe0dbd0, 'wall');
+      for (const x of [-9, -3, 3, 9]) boxC(x, 1.7, 1.8, 0.5, 0.45, 0x6b4a2b, 'furn');
+      addBox(13.5, -6, 17, -0.8, 1.2, 0x7d858f, 'wall');        // scări / escalator
+      tallOther(-15.0, -5.6, 0.8, 0.5, 1.7, 0x2e5c9a, 'automat de bilete'); tallOther(-13.8, -5.6, 0.8, 0.5, 1.7, 0x2e5c9a, 'automat de bilete');
+      boxC(5.0, -5.05, 2.0, 1.5, 2.4, 0xf2f2f2, 'tall', { name: 'chioșc' });
+      tallOther(-3.0, -5.7, 0.35, 0.35, 2.2, 0x7d858f, 'stâlp informativ gri');
+      decoyOrange(-6.0, -4.0, 0.45, 0.45, 0.9, 'coș de gunoi portocaliu'); decoyOrange(9.0, -5.5, 0.45, 0.45, 0.9, 'coș de gunoi portocaliu');
+      target(-14.6, 2.2, 0.35, 0.35, 2.0, 'stâlp informativ portocaliu');
+      BLD.start.set(11.0, R, -3.0); BLD.startYaw = -Math.PI / 2;
+    } },
+];
+function setWorld(w, arg) {
+  WORLD = w;
+  if (w === 'bld') {
+    const sc = typeof arg === 'string' ? SCENARIOS.find(s => s.id === arg) : null;
+    if (sc) { sc.build(); BLD.scen = sc.id; BLD.seed = 0; }
+    else { buildBuilding(arg ?? Math.floor(Math.random() * 1e6)); BLD.scen = null; }
+    obstacles = BLD.obstacles;
+    scene.background.set(BLD.sky); scene.fog.color.set(BLD.sky); scene.fog.near = 40; scene.fog.far = 110;
+  } else { obstacles = extObstacles; scene.background.set(0x9cc4e4); scene.fog.color.set(0x9cc4e4); scene.fog.near = 25; scene.fog.far = 70; }
+  extGroup.visible = w === 'ext'; bldGroup.visible = w === 'bld';
+  for (let i = 0; i < RP_N; i++) rpAge[i] = 99;
+  missionStop();
+  reset();
+  if (w === 'bld') S.cam = 3; else if (S.cam === 3) S.cam = 0;
+  document.getElementById('mis').style.display = 'block';
+  document.getElementById('misSeed').textContent = w === 'bld' ? BLD.name : '–';
+  const sel = document.getElementById('scn'); if (sel) sel.value = w === 'bld' ? (BLD.scen || 'random') : sel.value;
+  document.getElementById('mapCap').textContent = w === 'bld' ? 'Hartă de ocupare din radar · plan' : 'Hartă radar (12 m) · înainte = sus';
+}
+
+// ------------------------------------------------------------------
+//  Modelul dronei  (local: X = ax, Y = sus, Z = înainte)
+// ------------------------------------------------------------------
+const R = P.R;
+const drone = new THREE.Group();      // poziție + yaw
+const body = new THREE.Group();       // înclinare (pitch/roll) în zbor
+const cage = new THREE.Group();       // se rostogolește în jurul lui X
+const nucleus = new THREE.Group();    // pendul (balans ușor)
+drone.add(body); body.add(cage); body.add(nucleus);
+scene.add(drone);
+
+const matCage = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: .55, metalness: 0 });
+const ribR = 0.0024;
+for (let k = 0; k < 12; k++) {     // meridiane (cercuri mari care conțin axa X)
+  const t = new THREE.Mesh(new THREE.TorusGeometry(R, ribR, 6, 96), matCage);
+  t.rotation.x = k * Math.PI / 12; t.castShadow = true; cage.add(t);
+}
+for (const x of [0, 0.036, -0.036, 0.070, -0.070]) {   // inele de latitudine
+  const r = Math.sqrt(R * R - x * x);
+  const t = new THREE.Mesh(new THREE.TorusGeometry(r, ribR, 6, 80), matCage);
+  t.rotation.y = Math.PI / 2; t.position.x = x; t.castShadow = true; cage.add(t);
+}
+for (const s of [1, -1]) {   // butuci polari
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.007, 32), matCage);
+  hub.rotation.z = Math.PI / 2; hub.position.x = s * 0.099; cage.add(hub);
+}
+// dungă colorată pe cușcă (ca să se vadă rostogolirea)
+{
+  const t = new THREE.Mesh(new THREE.TorusGeometry(R + 0.0005, ribR * 1.25, 6, 96), new THREE.MeshStandardMaterial({ color: 0xff8a00 }));
+  t.rotation.x = 0; cage.add(t);
+}
+
+const mBlue = new THREE.MeshStandardMaterial({ color: 0x3f7fc0, roughness: .6 });
+const mOrange = new THREE.MeshStandardMaterial({ color: 0xff9f1c, roughness: .6 });
+const mGreen = new THREE.MeshStandardMaterial({ color: 0x2fae6a, roughness: .6 });
+const mRed = new THREE.MeshStandardMaterial({ color: 0xff5a45, roughness: .5 });
+const mBlack = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: .4, metalness: .3 });
+const mYellow = new THREE.MeshStandardMaterial({ color: 0xf2c94c, roughness: .5 });
+const mRadar = new THREE.MeshStandardMaterial({ color: 0x18324f, roughness: .3, metalness: .2 });
+function add(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; parent.add(m); return m;
+}
+// inel EDF + EDF
+add(nucleus, new THREE.CylinderGeometry(0.0404, 0.0404, 0.03, 48, 1, true), mBlue, 0, 0, 0).material.side = THREE.DoubleSide;
+add(nucleus, new THREE.CylinderGeometry(0.038, 0.038, 0.06, 48, 1, true), mBlack, 0, 0, 0).material.side = THREE.DoubleSide;
+const fan = new THREE.Group(); fan.position.y = 0.012; nucleus.add(fan);
+add(fan, new THREE.CylinderGeometry(0.012, 0.012, 0.02, 20), mBlack, 0, 0, 0);
+for (let i = 0; i < 12; i++) add(fan, new THREE.BoxGeometry(0.025, 0.002, 0.008), mBlack, Math.cos(i * Math.PI / 6) * 0.024, 0, Math.sin(i * Math.PI / 6) * 0.024, 0.4, -i * Math.PI / 6, 0);
+// gâturi + capsule
+for (const s of [1, -1]) {
+  add(nucleus, new THREE.CylinderGeometry(0.0125, 0.0125, 0.072, 20), mBlue, s * 0.074, 0, 0, 0, 0, Math.PI / 2);
+  add(nucleus, new THREE.CylinderGeometry(s > 0 ? 0.016 : 0.018, 0.014, 0.012, 24), mRed, s * 0.110, 0, 0, 0, 0, s * Math.PI / 2);
+}
+// punte + radare
+{
+  const deck = new THREE.Mesh(new THREE.RingGeometry(0.044, 0.076, 48), mOrange); deck.material.side = THREE.DoubleSide;
+  deck.rotation.x = -Math.PI / 2; deck.position.y = 0.0335; deck.castShadow = true; nucleus.add(deck);
+  for (const s of [1, -1]) {
+    const g = new THREE.Group(); g.rotation.y = s * P.radarYaw; nucleus.add(g);
+    add(g, new THREE.BoxGeometry(0.036, 0.034, 0.003), mOrange, 0, 0.051, 0.0535);
+    add(g, new THREE.BoxGeometry(0.030, 0.030, 0.008), mRadar, 0, 0.051, 0.059);
+  }
+}
+// EDF 30 mm (spate, la nivelul axului) + baterii + cadru palete
+const smallJets = [];
+for (const s of [1, -1]) {
+  add(nucleus, new THREE.CylinderGeometry(0.0192, 0.0192, 0.022, 24, 1, true), mBlue, s * 0.047, 0, -0.049, Math.PI / 2, 0, 0).material.side = THREE.DoubleSide;
+  add(nucleus, new THREE.CylinderGeometry(0.017, 0.017, 0.04, 24, 1, true), mBlack, s * 0.047, 0, -0.049, Math.PI / 2, 0, 0).material.side = THREE.DoubleSide;
+  add(nucleus, new THREE.BoxGeometry(0.031, 0.028, 0.060), mYellow, s * 0.0575, -0.033, 0);
+  smallJets.push(new THREE.Vector3(s * 0.047, 0, -0.072));
+}
+add(nucleus, new THREE.CylinderGeometry(0.038, 0.038, 0.018, 48, 1, true), mGreen, 0, -0.043, 0).material.side = THREE.DoubleSide;
+const vanes = [];
+for (let i = 0; i < 4; i++) {
+  const a = Math.PI / 4 + i * Math.PI / 2;
+  const piv = new THREE.Group(); piv.rotation.y = -a; piv.position.y = -0.043; nucleus.add(piv);
+  const v = add(piv, new THREE.BoxGeometry(0.028, 0.015, 0.0024), mBlack, 0.021, 0, 0); vanes.push({ piv: v, a });
+}
+
+
+// ---------- Girofar ----------
+const beacon = new THREE.Group(); beacon.position.y = 0.075; nucleus.add(beacon);
+const beaconDome = add(beacon, new THREE.SphereGeometry(0.014, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xff6a00, emissive: 0x220a00, roughness: .3 }), 0, 0, 0);
+add(beacon, new THREE.CylinderGeometry(0.016, 0.016, 0.006, 16), mBlack, 0, -0.003, 0);
+const beaconRot = new THREE.Group(); beacon.add(beaconRot);
+const beamMat = new THREE.MeshBasicMaterial({ color: 0xff7a00, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+for (const s of [1, -1]) { const b = new THREE.Mesh(new THREE.ConeGeometry(0.35, 2.2, 20, 1, true), beamMat); b.rotation.z = s * Math.PI / 2; b.position.x = s * 1.1; beaconRot.add(b); }
+const beaconLight = new THREE.PointLight(0xff6a00, 0, 8, 1.2); beacon.add(beaconLight);
+beaconRot.visible = false;
+
+// ---------- Jeturi (particule) ----------
+function makeJet(n, color, size) {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(n * 3), vel = new Float32Array(n * 3), life = new Float32Array(n);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color, size, transparent: true, opacity: .55, depthWrite: false });
+  const pts = new THREE.Points(g, mat); pts.frustumCulled = false; scene.add(pts);
+  return { g, pos, vel, life, n, i: 0, pts };
+}
+const jetMain = makeJet(1200, 0xf4f8ff, 0.026);
+const jetSmall = makeJet(600, 0xf4f8ff, 0.018);
+function emit(J, p, v, spread, count) {
+  for (let k = 0; k < count; k++) {
+    const i = J.i; J.i = (J.i + 1) % J.n;
+    J.pos[3 * i] = p.x; J.pos[3 * i + 1] = p.y; J.pos[3 * i + 2] = p.z;
+    J.vel[3 * i] = v.x + (Math.random() - .5) * spread; J.vel[3 * i + 1] = v.y + (Math.random() - .5) * spread; J.vel[3 * i + 2] = v.z + (Math.random() - .5) * spread;
+    J.life[i] = 0.35 + Math.random() * 0.15;
+  }
+}
+function stepJet(J, dt) {
+  for (let i = 0; i < J.n; i++) {
+    if (J.life[i] <= 0) { J.pos[3 * i + 1] = -999; continue; }
+    J.life[i] -= dt;
+    J.pos[3 * i] += J.vel[3 * i] * dt; J.pos[3 * i + 1] += J.vel[3 * i + 1] * dt; J.pos[3 * i + 2] += J.vel[3 * i + 2] * dt;
+    J.vel[3 * i] *= 0.94; J.vel[3 * i + 1] *= 0.94; J.vel[3 * i + 2] *= 0.94;
+    const h = terrainH(J.pos[3 * i], J.pos[3 * i + 2]);
+    if (J.pos[3 * i + 1] < h + 0.005) { J.pos[3 * i + 1] = h + 0.005; J.vel[3 * i + 1] = Math.abs(J.vel[3 * i + 1]) * 0.1; const vx = J.vel[3 * i], vz = J.vel[3 * i + 2]; J.vel[3 * i] = vx * 1.5 + (Math.random() - .5); J.vel[3 * i + 2] = vz * 1.5 + (Math.random() - .5); }
+  }
+  J.g.attributes.position.needsUpdate = true;
+}
+
+// ---------- Radar: nor de puncte ----------
+const RP_N = 2400;
+const rpGeo = new THREE.BufferGeometry();
+const rpPos = new Float32Array(RP_N * 3).fill(-999), rpCol = new Float32Array(RP_N * 3), rpAge = new Float32Array(RP_N).fill(99), rpRel = [];
+rpGeo.setAttribute('position', new THREE.BufferAttribute(rpPos, 3));
+rpGeo.setAttribute('color', new THREE.BufferAttribute(rpCol, 3));
+const rpPts = new THREE.Points(rpGeo, new THREE.PointsMaterial({ size: 0.035, vertexColors: true, transparent: true, opacity: .9, depthWrite: false }));
+rpPts.frustumCulled = false; scene.add(rpPts);
+let rpI = 0;
+// conuri FOV (wireframe, scurte)
+const fovGroup = new THREE.Group(); nucleus.add(fovGroup);
+for (const s of [1, -1]) {
+  const L = 0.3, h = Math.tan(P.radarFov / 2) * L * 0.55;
+  const g = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, 0, 0), new THREE.Vector3(-h, -h, L), new THREE.Vector3(0, 0, 0), new THREE.Vector3(h, -h, L),
+    new THREE.Vector3(0, 0, 0), new THREE.Vector3(h, h, L), new THREE.Vector3(0, 0, 0), new THREE.Vector3(-h, h, L),
+    new THREE.Vector3(-h, -h, L), new THREE.Vector3(h, -h, L), new THREE.Vector3(h, -h, L), new THREE.Vector3(h, h, L),
+    new THREE.Vector3(h, h, L), new THREE.Vector3(-h, h, L), new THREE.Vector3(-h, h, L), new THREE.Vector3(-h, -h, L)]);
+  const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x40e0ff, transparent: true, opacity: .3 }));
+  const gg = new THREE.Group(); gg.rotation.y = s * P.radarYaw; gg.add(l); l.position.set(0, 0.051, 0.063); fovGroup.add(gg);
+}
+
+const ray = new THREE.Ray();
+const _box = new THREE.Box3(), _hit = new THREE.Vector3();
+function castRay(origin, dir, maxD) {
+  let best = maxD, hp = null, ho = null;
+  for (const o of obstacles) {
+    _box.min.copy(o.min); _box.max.copy(o.max);
+    ray.set(origin, dir);
+    if (ray.intersectBox(_box, _hit)) { const d = _hit.distanceTo(origin); if (d < best) { best = d; hp = _hit.clone(); ho = o; } }
+  }
+  // teren: marș pe rază
+  const step = 0.15;
+  for (let d = 0.2; d < best; d += step) {
+    const x = origin.x + dir.x * d, y = origin.y + dir.y * d, z = origin.z + dir.z * d;
+    if (y < terrainH(x, z)) { best = d; hp = new THREE.Vector3(x, terrainH(x, z), z); ho = null; break; }
+  }
+  return hp ? { d: best, p: hp, o: ho, terrain: !ho } : null;
+}
+
+// ------------------------------------------------------------------
+//  Stare + comenzi
+// ------------------------------------------------------------------
+const S = {
+  pos: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3(), yaw: 0, yawRate: 0,
+  pitch: 0, roll: 0, rollAng: 0, nucSwing: 0, nucSwingV: 0,
+  mode: 'SOL', fromJump: false, falling: false, thr: 0, sL: 0, sR: 0, E: P.Ewh * 3600, jumpT: 0,
+  radar: true, auto: false, cam: 0, lastV: 0, power: P.Pel
+};
+function reset() {
+  if (WORLD === 'bld') { S.pos.copy(BLD.start); S.yaw = BLD.startYaw; } else { S.pos.set(0, terrainH(0, 0) + R, 0); S.yaw = 0; }
+  S.vel.set(0, 0, 0); S.yawRate = 0; S.pitch = S.roll = 0; S.lastV = 0; S.nucSwing = S.nucSwingV = 0;
+  S.mode = 'SOL'; S.thr = 0; S.sL = S.sR = 0; S.E = P.Ewh * 3600; S.jumpT = 0; S.auto = false;
+}
+reset();
+
+const keys = {};
+const tapKeys = new Set(['KeyR', 'KeyC', 'KeyM', 'KeyX', 'KeyJ', 'KeyB', 'KeyN', 'KeyG', 'KeyT']);
+addEventListener('keydown', e => {
+  if (document.body.classList.contains('locked')) return;
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (!keys[e.code] && tapKeys.has(e.code)) onTap(e.code);
+  keys[e.code] = true;
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+for (const b of document.querySelectorAll('#touch button')) {
+  const k = b.dataset.k;
+  const on = e => { e.preventDefault(); if (b.dataset.tap || tapKeys.has(k)) onTap(k); else { keys[k] = true; b.classList.add('on'); } };
+  const off = e => { e.preventDefault(); keys[k] = false; b.classList.remove('on'); };
+  b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
+}
+function onTap(k) {
+  if (k === 'KeyR') { S.radar = !S.radar; toast(S.radar ? 'Radar pornit' : 'Radar oprit'); }
+  if (k === 'KeyC') { const n = WORLD === 'bld' ? 4 : 3; S.cam = (S.cam + 1) % n; toast(['Cameră: urmărire', 'Cameră: FPV', 'Cameră: de sus', 'Cameră: plan clădire'][S.cam]); }
+  if (k === 'KeyB') { if (WORLD === 'ext') setWorld('bld', curScn()); else setWorld('ext'); toast(WORLD === 'bld' ? BLD.name + ' – apasă G pentru misiune' : 'Teren deschis'); }
+  if (k === 'KeyN') { setWorld('bld'); toast('Clădire nouă #' + BLD.seed); }
+  if (k === 'KeyG') { if (WORLD !== 'bld') { setWorld('bld', curScn()); } if (M.on) { missionStop(); toast('Misiune oprită'); } else { reset(); missionStart(); } }
+  if (k === 'KeyT') runAllUI();
+  if (k === 'KeyM') { S.auto = !S.auto; if (S.auto && S.mode !== 'SOL') S.auto = false; toast(S.auto ? 'Mod autonom (sol) – navigare radar' : 'Mod manual'); }
+  if (k === 'KeyX') { missionStop(); reset(); toast('Reset'); }
+  if (k === 'KeyJ') jump();
+}
+function jump() {
+  if (S.mode !== 'SOL' || S.E <= 0) return;
+  S.mode = 'AER'; S.jumpT = 0.45; S.fromJump = true; S.falling = false; S.vel.y = Math.max(S.vel.y, 2.2); toast('Salt!');
+}
+let toastT = 0;
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.opacity = 1; toastT = 1.6; }
+
+// ------------------------------------------------------------------
+//  Coliziuni
+// ------------------------------------------------------------------
+function supportHeight(x, z, y) {   // cea mai înaltă suprafață sub sferă
+  let h = terrainH(x, z);
+  for (const o of obstacles) {
+    if (x > o.min.x - R * 0.6 && x < o.max.x + R * 0.6 && z > o.min.z - R * 0.6 && z < o.max.z + R * 0.6 && y - R >= o.max.y - 0.06) h = Math.max(h, o.max.y);
+  }
+  return h;
+}
+function collideBoxes() {
+  let hit = 0;
+  for (const o of obstacles) {
+    const cx = THREE.MathUtils.clamp(S.pos.x, o.min.x, o.max.x);
+    const cy = THREE.MathUtils.clamp(S.pos.y, o.min.y, o.max.y);
+    const cz = THREE.MathUtils.clamp(S.pos.z, o.min.z, o.max.z);
+    const dx = S.pos.x - cx, dy = S.pos.y - cy, dz = S.pos.z - cz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < R * R && d2 > 1e-10) {
+      const d = Math.sqrt(d2), n = new THREE.Vector3(dx / d, dy / d, dz / d);
+      if (n.y > 0.7) continue;           // susținere de sus – tratată separat
+      S.pos.addScaledVector(n, R - d);
+      const vn = S.vel.dot(n);
+      if (vn < 0) { S.vel.addScaledVector(n, -1.4 * vn); hit = Math.max(hit, -vn); }
+    }
+  }
+  return hit;
+}
+
+// ------------------------------------------------------------------
+//  Pas de simulare
+// ------------------------------------------------------------------
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), tmp = new THREE.Vector3();
+let autoTurn = 0;
+function autopilot() {
+  // 7 raze în evantai, din fața dronei, la înălțimea radarelor
+  const o = S.pos.clone(); o.y += 0.05;
+  let free = [], minFront = 99;
+  for (let i = -3; i <= 3; i++) {
+    const a = S.yaw + i * 0.35;
+    const dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+    const h = castRay(o, dir, 4);
+    const d = h ? h.d : 4; free.push(d);
+    if (Math.abs(i) <= 1) minFront = Math.min(minFront, d);
+  }
+  const leftFree = free[4] + free[5] + free[6], rightFree = free[0] + free[1] + free[2];
+  let fwdCmd = minFront > 1.2 ? 1 : (minFront > 0.6 ? 0.3 : -0.4);
+  if (minFront < 1.5) autoTurn = leftFree > rightFree ? 1 : -1; else autoTurn *= 0.9;
+  // obstacol scund și aproape -> salt
+  const lowHit = castRay(new THREE.Vector3(S.pos.x, S.pos.y - 0.06, S.pos.z), new THREE.Vector3(Math.sin(S.yaw), 0, Math.cos(S.yaw)), 0.45);
+  const highHit = castRay(new THREE.Vector3(S.pos.x, S.pos.y + 0.45, S.pos.z), new THREE.Vector3(Math.sin(S.yaw), 0, Math.cos(S.yaw)), 0.6);
+  if (lowHit && !highHit && S.vel.length() > 0.5) { jump(); }
+  // rămâne în zona de test: dacă se îndepărtează > 22 m, se întoarce spre centru
+  const dist = Math.hypot(S.pos.x, S.pos.z);
+  if (dist > 22 && minFront > 1.5) {
+    const toC = Math.atan2(-S.pos.x, -S.pos.z);
+    let e = toC - S.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
+    if (Math.abs(e) > 0.2) autoTurn = Math.sign(e);
+  }
+  return { f: fwdCmd * 0.8, t: Math.abs(autoTurn) > 0.2 ? Math.sign(autoTurn) : 0 };
+}
+
+
+// ------------------------------------------------------------------
+//  HARTĂ DE OCUPARE (din radar) + MISIUNE AUTONOMĂ
+// ------------------------------------------------------------------
+const GR = { res: 0.15, x0: 0, z0: 0, nx: 0, nz: 0, c: null, blk: null };
+function gridInit() {
+  GR.x0 = -BLD.W / 2 - 0.6; GR.z0 = -BLD.D / 2 - 0.6;
+  GR.nx = Math.ceil((BLD.W + 1.2) / GR.res); GR.nz = Math.ceil((BLD.D + 1.2) / GR.res);
+  GR.c = new Int8Array(GR.nx * GR.nz).fill(-1); GR.blk = new Uint8Array(GR.nx * GR.nz); GR.cam = new Uint8Array(GR.nx * GR.nz);
+}
+const gIdx = (x, z) => { const i = Math.floor((x - GR.x0) / GR.res), j = Math.floor((z - GR.z0) / GR.res); return (i < 0 || j < 0 || i >= GR.nx || j >= GR.nz) ? -1 : j * GR.nx + i; };
+const gX = k => GR.x0 + (k % GR.nx + 0.5) * GR.res, gZ = k => GR.z0 + (Math.floor(k / GR.nx) + 0.5) * GR.res;
+function gridRay(x0, z0, x1, z1, occ) {
+  const L = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(L / (GR.res * 0.5));
+  for (let t = 0; t < n; t++) { const k = gIdx(x0 + (x1 - x0) * t / n, z0 + (z1 - z0) * t / n); if (k >= 0 && GR.c[k] !== 1) GR.c[k] = 0; }
+  if (occ) { const k = gIdx(x1, z1); if (k >= 0) GR.c[k] = 1; }
+}
+function inflate() {
+  const rr = Math.ceil((R + 0.13) / GR.res); GR.blk.fill(0);
+  for (let k = 0; k < GR.c.length; k++) if (GR.c[k] === 1) {
+    const i0 = k % GR.nx, j0 = Math.floor(k / GR.nx);
+    for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) {
+      if (di * di + dj * dj > rr * rr) continue; const i = i0 + di, j = j0 + dj;
+      if (i >= 0 && j >= 0 && i < GR.nx && j < GR.nz) GR.blk[j * GR.nx + i] = 1;
+    }
+  }
+}
+const NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+function bfs(start, isGoal, allowUnknown = false) {
+  const N = GR.c.length, par = new Int32Array(N).fill(-2), q = new Int32Array(N); let h = 0, t = 0;
+  par[start] = -1; q[t++] = start;
+  const sx = gX(start), sz = gZ(start);
+  while (h < t) {
+    const k = q[h++];
+    if (k !== start && isGoal(k)) { const path = []; for (let p = k; p !== -1; p = par[p]) path.push(p); return path.reverse(); }
+    const i = k % GR.nx, j = Math.floor(k / GR.nx);
+    for (const [di, dj] of NB) {
+      const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= GR.nx || b >= GR.nz) continue;
+      const n = b * GR.nx + a; if (par[n] !== -2) continue;
+      if (GR.blk[n] && Math.hypot(gX(n) - sx, gZ(n) - sz) > 0.45) continue;
+      if (GR.c[n] === 1 || (GR.c[n] === -1 && !allowUnknown)) continue;
+      if (di && dj && (GR.blk[j * GR.nx + a] || GR.blk[b * GR.nx + i]) && Math.hypot(gX(n) - sx, gZ(n) - sz) > 0.45) continue;
+      par[n] = k; q[t++] = n;
+    }
+  }
+  return null;
+}
+function losFree(a, b) {
+  const x0 = gX(a), z0 = gZ(a), x1 = gX(b), z1 = gZ(b), n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / (GR.res * 0.5));
+  for (let t = 0; t <= n; t++) { const k = gIdx(x0 + (x1 - x0) * t / n, z0 + (z1 - z0) * t / n); if (k < 0 || GR.blk[k] || GR.c[k] === 1) return false; }
+  return true;
+}
+function smooth(path) {
+  const out = []; let i = 0;
+  while (i < path.length - 1) { let j = path.length - 1; while (j > i + 1 && !losFree(path[i], path[j])) j--; out.push(path[j]); i = j; }
+  return out.map(k => new THREE.Vector2(gX(k), gZ(k)));
+}
+function coverage() { let kn = 0, tot = 0; for (let k = 0; k < GR.c.length; k++) { const x = gX(k), z = gZ(k); if (Math.abs(x) < BLD.W / 2 && Math.abs(z) < BLD.D / 2) { tot++; if (GR.c[k] !== -1) kn++; } } return tot ? kn / tot : 0; }
+function nextPopup() {   // punct liber, cât mai departe de punctele de observare anterioare
+  inflate(); let best = -1, bd = 0;
+  const pts = [...M.pops, new THREE.Vector2(S.pos.x, S.pos.z)];
+  for (let k = 0; k < GR.c.length; k += 3) {
+    if (GR.c[k] !== 0 || GR.blk[k]) continue;
+    const x = gX(k), z = gZ(k); if (Math.abs(x) > BLD.W / 2 - 0.3 || Math.abs(z) > BLD.D / 2 - 0.3) continue;
+    let d = 1e9; for (const p of M.pops) d = Math.min(d, Math.hypot(p.x - x, p.y - z));
+    if (!M.pops.length) d = 10 - Math.hypot(S.pos.x - x, S.pos.z - z) * 0.01;
+    if (d > bd) { bd = d; best = k; }
+  }
+  return (best >= 0 && (bd > 3.5 || !M.pops.length)) ? best : -1;
+}
+function boxDist2D(o, x, z) { const dx = Math.max(o.min.x - x, 0, x - o.max.x), dz = Math.max(o.min.z - z, 0, z - o.max.z); return Math.hypot(dx, dz); }
+function estSize(o) { if (o.hits < 10) return 0; return Math.max(o.hmax.x - o.hmin.x, o.hmax.y - o.hmin.y, o.hmax.z - o.hmin.z) - 0.08; }
+
+const M = { on: false, state: 'IDLE', t: 0, path: [], wp: 0, target: null, verify: null, replanT: 0, dwell: 0, log: [], tDetect: null, tConfirm: null, tArrive: null, E0: 0, odo: 0, lastP: new THREE.Vector2(), stuckT: 0, stuckP: new THREE.Vector2(), bad: new Set(), goalK: -1, det: 0, finalDist: null, ctrl: { f: 0, t: 0 }, scanYaw: 0, air: { up: 0, dn: 0 }, planFail: 0, pops: [], popN: 0, rescans: 0 };
+function mlog(t) { M.log.unshift('[' + M.t.toFixed(1) + ' s] ' + t); if (M.log.length > 12) M.log.pop(); }
+function missionStart() {
+  if (WORLD !== 'bld') return;
+  gridInit();
+  for (const o of obstacles) { o.hits = 0; o.hmin.set(1e9, 1e9, 1e9); o.hmax.set(-1e9, -1e9, -1e9); o.seen = false; o.rejected = false; o.vtries = 0; }
+  Object.assign(M, { on: true, state: 'SCAN', t: 0, path: [], wp: 0, target: null, verify: null, replanT: 0, dwell: 0, log: [], tDetect: null, tConfirm: null, tArrive: null, E0: S.E, odo: 0, stuckT: 0, goalK: -1, det: 0, finalDist: null, scanYaw: 0, planFail: 0, pops: [], popN: 0, rescans: 0 });
+  M.air.up = M.air.dn = 0;
+  M.bad = new Set(); M.lastP.set(S.pos.x, S.pos.z); M.stuckP.set(S.pos.x, S.pos.z);
+  S.radar = true; S.auto = false;
+  mlog('Start: scanare 360° cu radarul');
+  document.body.classList.remove('beacon');
+}
+function missionStop() { M.on = false; M.state = 'IDLE'; M.ctrl.f = M.ctrl.t = 0; M.air.up = M.air.dn = 0; beaconRot.visible = false; beaconLight.intensity = 0; document.body.classList.remove('beacon'); }
+function planTo(isGoal) {
+  inflate();
+  const s0 = gIdx(S.pos.x, S.pos.z); if (s0 < 0) return false;
+  let p = bfs(s0, isGoal, false);
+  if (!p) p = bfs(s0, isGoal, true);
+  if (!p) return false;
+  M.path = smooth(p); M.wp = 0; M.goalK = p[p.length - 1]; return true;
+}
+function planFrontier() {
+  return planTo(k => {
+    if (GR.c[k] !== 0 || GR.blk[k] || M.bad.has(k)) return false;
+    if (Math.hypot(gX(k) - S.pos.x, gZ(k) - S.pos.z) < 0.6) return false;
+    const i = k % GR.nx, j = Math.floor(k / GR.nx);
+    return (i > 0 && GR.c[k - 1] === -1) || (i < GR.nx - 1 && GR.c[k + 1] === -1) || (j > 0 && GR.c[k - GR.nx] === -1) || (j < GR.nz - 1 && GR.c[k + GR.nx] === -1);
+  });
+}
+function planStandoff(o, D) { return planTo(k => GR.c[k] === 0 && !GR.blk[k] && Math.abs(boxDist2D(o, gX(k), gZ(k)) - D) < 0.11); }
+function follow(vmax, finalTol) {
+  if (!M.path.length) return true;
+  let p = M.path[M.wp];
+  let d = Math.hypot(p.x - S.pos.x, p.y - S.pos.z);
+  if (d < 0.3 && M.wp < M.path.length - 1) { M.wp++; p = M.path[M.wp]; d = Math.hypot(p.x - S.pos.x, p.y - S.pos.z); }
+  let rem = d; for (let i = M.wp; i < M.path.length - 1; i++) rem += M.path[i].distanceTo(M.path[i + 1]);
+  const vF = S.vel.x * Math.sin(S.yaw) + S.vel.z * Math.cos(S.yaw);
+  if (M.wp === M.path.length - 1 && d < finalTol) { M.ctrl.f = THREE.MathUtils.clamp(-vF * 1.5, -0.8, 0.8); M.ctrl.t = 0; return Math.abs(vF) < 0.25; }
+  const hd = Math.atan2(p.x - S.pos.x, p.y - S.pos.z);
+  let err = hd - S.yaw; err = Math.atan2(Math.sin(err), Math.cos(err));
+  M.ctrl.t = THREE.MathUtils.clamp(err * 2.4, -1, 1);
+  let vT = Math.abs(err) > 0.55 ? 0 : Math.min(vmax, Math.sqrt(2 * 1.6 * Math.max(rem - 0.05, 0))) * Math.cos(err);
+  // siguranță: obstacol foarte aproape în față
+  const o = new THREE.Vector3(S.pos.x, S.pos.y, S.pos.z), fwdv = new THREE.Vector3(Math.sin(S.yaw), 0, Math.cos(S.yaw));
+  const hf = castRay(o, fwdv, 1.0);
+  if (hf && hf.o && hf.d < 0.25 + vF * 0.35 && vF > 0.15) vT = 0;
+  M.ctrl.f = THREE.MathUtils.clamp((vT - vF) * 1.6 + vT * 0.2, -0.8, 1);
+  return false;
+}
+function faceTo(x, z) {
+  const hd = Math.atan2(x - S.pos.x, z - S.pos.z);
+  let err = hd - S.yaw; err = Math.atan2(Math.sin(err), Math.cos(err));
+  const vF = S.vel.x * Math.sin(S.yaw) + S.vel.z * Math.cos(S.yaw);
+  M.ctrl.t = THREE.MathUtils.clamp(err * 2.5, -1, 1); M.ctrl.f = THREE.MathUtils.clamp(-vF * 1.5, -0.6, 0.6);
+  return Math.abs(err) < 0.12 && Math.abs(vF) < 0.12 && Math.abs(S.yawRate) < 0.4;
+}
+function cameraSweep() {   // ce a acoperit deja camera AI (pentru căutare vizuală completă)
+  const cam = new THREE.Vector3(S.pos.x, S.pos.y + 0.06, S.pos.z);
+  for (let a = -50; a <= 50; a += 7) {
+    const az = S.yaw + THREE.MathUtils.degToRad(a), dir = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
+    const h = castRay(cam, dir, 7); const L = h ? h.d : 7, n = Math.ceil(L / (GR.res * 0.5));
+    for (let t = 0; t <= n; t++) { const k = gIdx(cam.x + dir.x * L * t / n, cam.z + dir.z * L * t / n); if (k >= 0) GR.cam[k] = 1; }
+  }
+}
+function planCamFrontier() {   // celule libere încă nevăzute de cameră
+  return planTo(k => GR.c[k] === 0 && !GR.blk[k] && !GR.cam[k] && !M.bad.has(k) && Math.abs(gX(k)) < BLD.W / 2 - 0.2 && Math.abs(gZ(k)) < BLD.D / 2 - 0.2 && Math.hypot(gX(k) - S.pos.x, gZ(k) - S.pos.z) > 0.8);
+}
+function cameraSees(o) {
+  const cam = new THREE.Vector3(S.pos.x, S.pos.y + 0.06, S.pos.z);
+  const pts = [new THREE.Vector3((o.min.x + o.max.x) / 2, Math.min(o.max.y - 0.05, 0.4), (o.min.z + o.max.z) / 2), new THREE.Vector3((o.min.x + o.max.x) / 2, o.max.y * 0.8, (o.min.z + o.max.z) / 2)];
+  for (const p of pts) {
+    const v = p.clone().sub(cam), dist = v.length(); if (dist > 9) continue;
+    let a = Math.atan2(v.x, v.z) - S.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
+    if (Math.abs(a) > THREE.MathUtils.degToRad(50)) continue;
+    const h = castRay(cam, v.normalize(), dist + 0.3);
+    if (h && h.o === o) return true;
+  }
+  return false;
+}
+function missionUpdate(dt) {
+  if (!M.on) return;
+  M.t += dt;
+  M.odo += Math.hypot(S.pos.x - M.lastP.x, S.pos.z - M.lastP.y); M.lastP.set(S.pos.x, S.pos.z);
+  // ---- percepție: cameră AI (culoare) + radar (dimensiune), la 5 Hz
+  M.det += dt;
+  if (M.det >= 0.2) {
+    M.det = 0;
+    if (GR.cam && S.mode === 'SOL') cameraSweep();
+    for (const o of obstacles) {
+      if (!o.orange || o.rejected) continue;
+      if (!o.seen && cameraSees(o)) {
+        o.seen = true; mlog('Camera AI: obiect portocaliu detectat');
+        if (o.kind === 'target' && M.tDetect === null) M.tDetect = M.t;
+      }
+      if (o.seen && !M.target && estSize(o) >= 1.6) {
+        M.target = o; M.tConfirm = M.t; M.verify = null;
+        mlog('Radar: dimensiune ~' + estSize(o).toFixed(2) + ' m ≥ 1,6 m → ȚINTĂ');
+        if (M.state.startsWith('POP')) { M.state = 'POP_DN'; } else { M.state = 'APPROACH'; if (!planStandoff(o, 1.0)) mlog('Încă nu am drum liber – continui harta'); }
+      }
+      if (o.seen && !M.target && !M.verify && (M.state === 'EXPLORE' || M.state === 'POP_SPIN' || M.state === 'POP_GO') && o.vtries < 2) {
+        if (M.state === 'POP_SPIN') { M.verify = o; M.vfrom = null; M.state = 'POP_DN'; mlog('Obiect portocaliu văzut din aer – aterizez și măsor'); continue; }
+        M.verify = o; M.vfrom = null; M.state = 'VERIFY'; planStandoff(o, 1.9); mlog('Mă apropii pentru măsurare radar');
+      }
+    }
+  }
+  // ---- detectarea blocajelor
+  M.stuckT += dt;
+  if (M.stuckT > 3) { const mv = Math.hypot(S.pos.x - M.stuckP.x, S.pos.z - M.stuckP.y); M.stuckP.set(S.pos.x, S.pos.z); M.stuckT = 0;
+    if (mv < 0.25 && ['EXPLORE', 'VERIFY', 'APPROACH'].includes(M.state)) { if (M.goalK >= 0) M.bad.add(M.goalK); M.path = []; M.replanT = 99; } }
+  M.replanT += dt;
+  if (S.mode === 'AER' && !M.state.startsWith('POP')) { M.air.up = 0; M.air.dn = 1; M.ctrl.t = 0; return; }   // aterizare înainte de apropiere
+  if (S.mode === 'SOL' && !M.state.startsWith('POP')) M.air.dn = 0;
+  switch (M.state) {
+    case 'SCAN':
+      M.ctrl.f = 0; M.ctrl.t = 1; M.scanYaw += Math.abs(S.yawRate) * dt;
+      if (M.scanYaw > Math.PI * 2) { M.state = 'EXPLORE'; M.replanT = 99; mlog('Explorare pe frontiere (hartă radar)'); }
+      break;
+    case 'EXPLORE': {
+      const done = M.path.length && follow(2.4, 0.4);
+      if (done || M.replanT > 1.2 || !M.path.length) {
+        M.replanT = 0;
+        if (!planFrontier() && !planCamFrontier()) {
+          M.planFail++;
+          if (!M.path.length && M.planFail >= 3) {
+            M.planFail = 0;
+            if (coverage() < 0.8 && M.rescans < 3) { M.rescans++; M.state = 'SCAN'; M.scanYaw = 0; mlog('Rescanare 360° pentru a extinde harta'); }
+            else { M.state = 'POP_GO'; M.path = []; mlog('Hartă completă fără țintă → zboruri de observare peste mobilier'); }
+          }
+        } else M.planFail = 0;
+      }
+      break;
+    }
+    case 'VERIFY': {
+      const o = M.verify;
+      if (M.replanT > 1.5 && !M.path.length) { M.replanT = 0; planStandoff(o, 1.9); }
+      const arrived = follow(2.4, 0.15);
+      const farFromFirst = !M.vfrom || Math.hypot(S.pos.x - M.vfrom.x, S.pos.z - M.vfrom.y) > 2.0;
+      if (arrived || (boxDist2D(o, S.pos.x, S.pos.z) < 2.1 && farFromFirst)) {
+        if (faceTo((o.min.x + o.max.x) / 2, (o.min.z + o.max.z) / 2)) M.dwell += dt;
+        if (M.dwell > 1.0) {
+          M.dwell = 0; const e = estSize(o);
+          if (e < 1.6 && o.vtries < 2) {
+            const fx = S.pos.x, fz = S.pos.z; o.vtries++;
+            if (planTo(k => GR.c[k] === 0 && !GR.blk[k] && Math.abs(boxDist2D(o, gX(k), gZ(k)) - 1.9) < 0.12 && Math.hypot(gX(k) - fx, gZ(k) - fz) > 2.2)) { mlog('Radar: ~' + e.toFixed(2) + ' m – măsor și din altă parte'); M.vfrom = new THREE.Vector2(fx, fz); break; }
+          }
+          if (e < 1.6) { o.rejected = true; mlog('Radar: ~' + e.toFixed(2) + ' m < 1,6 m → ignorat'); }
+          M.verify = null; M.state = 'EXPLORE'; M.path = []; M.replanT = 99;
+        }
+      }
+      break;
+    }
+    case 'APPROACH': {
+      const o = M.target;
+      if (!M.path.length || M.replanT > 2.0) { M.replanT = 0; if (!planStandoff(o, 1.0) && !M.path.length) { planFrontier(); } }
+      if (follow(3.4, 0.12)) {
+        const dd = boxDist2D(o, S.pos.x, S.pos.z);
+        if (Math.abs(dd - 1.0) < 0.2) { M.state = 'ALIGN'; mlog('Poziție atinsă – orientare spre țintă'); }
+        else { M.path = []; }
+      }
+      break;
+    }
+    case 'ALIGN': {
+      const o = M.target;
+      if (faceTo((o.min.x + o.max.x) / 2, (o.min.z + o.max.z) / 2)) {
+        M.state = 'BEACON'; M.tArrive = M.t; M.finalDist = boxDist2D(o, S.pos.x, S.pos.z);
+        mlog('GIROFAR ACTIV – la ' + M.finalDist.toFixed(2) + ' m de țintă');
+        beaconRot.visible = true; document.body.classList.add('beacon'); toast('Țintă găsită – girofar aprins');
+      }
+      break;
+    }
+    case 'POP_GO': {
+      if (!M.path.length) {
+        const k = nextPopup();
+        if (k < 0 || M.popN >= 6) { M.state = 'FAIL'; mlog('Nicio țintă găsită după ' + M.popN + ' zboruri de observare'); break; }
+        if (!planTo(n => n === k)) { M.pops.push(new THREE.Vector2(gX(k), gZ(k))); break; }
+      }
+      if (follow(2.4, 0.3)) { M.pops.push(new THREE.Vector2(S.pos.x, S.pos.z)); M.popN++; M.path = []; M.state = 'POP_UP'; M.scanYaw = 0; mlog('Decolare pentru observare (' + M.popN + ')'); }
+      break;
+    }
+    case 'POP_UP':
+      M.ctrl.f = 0; M.ctrl.t = 0; M.air.dn = 0; M.air.up = 1;
+      if (S.mode === 'AER' && S.pos.y - R > 1.5) { M.air.up = 0; M.state = 'POP_SPIN'; }
+      break;
+    case 'POP_SPIN':
+      M.air.up = 0; M.ctrl.t = 1; M.scanYaw += Math.abs(S.yawRate) * dt;
+      if (M.scanYaw > Math.PI * 2.1) { M.ctrl.t = 0; M.state = 'POP_DN'; }
+      break;
+    case 'POP_DN':
+      M.ctrl.t = 0; M.air.dn = 1;
+      if (S.mode === 'SOL') { M.air.dn = 0; M.state = M.target ? 'APPROACH' : (M.verify ? 'VERIFY' : 'POP_GO'); M.path = []; M.replanT = 99; }
+      break;
+    case 'BEACON': case 'FAIL':
+      M.ctrl.f = THREE.MathUtils.clamp(-(S.vel.x * Math.sin(S.yaw) + S.vel.z * Math.cos(S.yaw)) * 1.5, -0.6, 0.6); M.ctrl.t = 0;
+      break;
+  }
+  if (M.t > 300 && !['BEACON', 'FAIL'].includes(M.state)) { M.state = 'FAIL'; mlog('Timp depășit (300 s)'); }
+}
+
+function step(dt) {
+  const k = c => keys[c] ? 1 : 0;
+  let inF = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown');
+  let inT = k('KeyA') + k('ArrowLeft') - k('KeyD') - k('ArrowRight');  // + = stânga
+  const inL = k('KeyE') - k('KeyQ');                                     // + = dreapta
+  let inUp = k('Space'), inDn = k('ShiftLeft') + k('ShiftRight') > 0 ? 1 : 0;
+  inF = THREE.MathUtils.clamp(inF, -1, 1); inT = THREE.MathUtils.clamp(inT, -1, 1);
+  if (S.auto && S.mode === 'SOL') { const a = autopilot(); inF = a.f; inT = a.t; }
+  if (M.on) { inUp = M.air.up; inDn = M.air.dn; if (S.mode === 'SOL') { inF = M.ctrl.f; inT = M.ctrl.t; } else { inF = 0; inT = M.ctrl.t; } }
+  const dead = S.E <= 0;
+
+  fwd.set(Math.sin(S.yaw), 0, Math.cos(S.yaw));
+  right.set(-Math.cos(S.yaw), 0, Math.sin(S.yaw));
+
+  let Pw = P.Pel;
+  const ground = supportHeight(S.pos.x, S.pos.z, S.pos.y);
+
+  if (S.mode === 'SOL') {
+    // ---- EDF 30 mm: tracțiune + diferențial
+    const base = dead ? 0 : inF * 0.75;
+    const diff = dead ? 0 : inT * 0.55;
+    S.sL = THREE.MathUtils.clamp(base - diff, -0.6, 1);
+    S.sR = THREE.MathUtils.clamp(base + diff, -0.6, 1);
+    const T = (S.sL + S.sR) * P.sTmax;                 // N, pe direcția de mers
+    Pw += P.sPmax * (Math.abs(S.sL) ** 1.5 + Math.abs(S.sR) ** 1.5);
+    // gradient teren
+    const e = 0.05;
+    const gx = (terrainH(S.pos.x + e, S.pos.z) - terrainH(S.pos.x - e, S.pos.z)) / (2 * e);
+    const gz = (terrainH(S.pos.x, S.pos.z + e) - terrainH(S.pos.x, S.pos.z - e)) / (2 * e);
+    const vF = S.vel.dot(fwd), vL = S.vel.dot(right);
+    const slopeF = -(gx * fwd.x + gz * fwd.z) * P.g * P.m;
+    let aF = (T + slopeF - Math.sign(vF) * P.crr * P.m * P.g * (Math.abs(vF) > 0.02 ? 1 : Math.abs(vF) / 0.02) - P.cvRoll * vF - 0.5 * 1.2 * P.cdA * vF * Math.abs(vF)) / P.mEffRoll;
+    const newVF = vF + aF * dt;
+    const newVL = vL * Math.exp(-8 * dt);              // un singur ax: alunecarea laterală se amortizează
+    S.vel.copy(fwd).multiplyScalar(newVF).addScaledVector(right, newVL);
+    S.vel.y = 0;
+    // girație din diferențial (pivotare în punctul de contact)
+    const yawTarget = (S.sR - S.sL) * 2.6;
+    S.yawRate += (yawTarget - S.yawRate) * Math.min(1, dt * 6);
+    S.yaw += S.yawRate * dt;
+    S.pos.addScaledVector(S.vel, dt);
+    // suprafața de sub sferă (urcă doar trepte de max. 2 cm; altfel e nevoie de salt)
+    const sup = supportHeight(S.pos.x, S.pos.z, S.pos.y + 0.02);
+    if (sup < S.pos.y - R - 0.04) { S.mode = 'AER'; S.falling = true; S.fromJump = false; }
+    else S.pos.y = sup + R;
+    // rostogolirea cuștii
+    S.rollAng += newVF / R * dt;
+    // balansul nucleului (pendul) din accelerație
+    const acc = (newVF - S.lastV) / Math.max(dt, 1e-3); S.lastV = newVF;
+    const swingTarget = THREE.MathUtils.clamp(-acc * 0.06, -0.35, 0.35);
+    S.nucSwingV += ((swingTarget - S.nucSwing) * 60 - S.nucSwingV * 6) * dt;
+    S.nucSwing += S.nucSwingV * dt;
+    S.pitch *= Math.exp(-10 * dt); S.roll *= Math.exp(-10 * dt);
+    // EDF principal: Spațiu = decolare
+    const targetThr = (!dead && inUp) ? 1 : 0;
+    S.thr += (targetThr - S.thr) * Math.min(1, dt * 3);
+    if (S.thr * P.Tmax > P.m * P.g * 1.02) { S.mode = 'AER'; S.vel.y = 0.3; S.fromJump = false; S.falling = false; toast('Decolare'); }
+    Pw += P.Pmax * S.thr ** 1.5;
+    const hit = collideBoxes();
+    if (hit > 1.5) toast('Impact ' + hit.toFixed(1) + ' m/s');
+  } else {
+    // ---- ZBOR (mod „unghi” asistat: sticks -> înclinare, Spațiu/Shift -> viteză verticală)
+    if (inUp || inDn) S.falling = false;
+    const pT = dead ? 0 : (S.auto ? 0.2 : inF) * P.maxTilt, rT = dead ? 0 : inL * P.maxTilt;
+    S.pitch += (pT - S.pitch) * Math.min(1, dt * 5);
+    S.roll += (rT - S.roll) * Math.min(1, dt * 5);
+    S.yawRate += ((dead ? 0 : inT * 1.8) - S.yawRate) * Math.min(1, dt * 4);
+    S.yaw += S.yawRate * dt;
+    let vzT = (inUp - inDn) * 2.0;
+    if (S.jumpT > 0) { S.jumpT -= dt; vzT = 2.2; } else if (!inUp && !inDn && S.fromJump) vzT = -1.5;
+    const eul = new THREE.Euler(S.pitch, S.yaw, S.roll, 'YXZ');
+    const up = new THREE.Vector3(0, 1, 0).applyEuler(eul);
+    const cosT = Math.max(Math.cos(S.pitch) * Math.cos(S.roll), 0.5);
+    let T = P.m * (P.g + 3.0 * (vzT - S.vel.y)) / cosT;
+    T = (dead || S.falling) ? 0 : THREE.MathUtils.clamp(T, 0, P.Tmax);
+    S.thr = T / P.Tmax;
+    Pw += P.Pmax * S.thr ** 1.5;
+    S.sL = S.sR = 0;
+    const sp = S.vel.length();
+    tmp.copy(up).multiplyScalar(T / P.m);
+    tmp.y -= P.g;
+    tmp.addScaledVector(S.vel, -(P.cvAir + 0.5 * 1.2 * P.cdA * sp) / P.m);
+    S.vel.addScaledVector(tmp, dt);
+    S.pos.addScaledVector(S.vel, dt);
+    S.nucSwing *= Math.exp(-6 * dt);
+    S.rollAng += 0;
+    const hit = collideBoxes();
+    if (hit > 1.5) toast('Impact ' + hit.toFixed(1) + ' m/s');
+    // contact cu solul / platforma
+    const sup = supportHeight(S.pos.x, S.pos.z, S.pos.y);
+    if (S.pos.y - R <= sup) {
+      S.pos.y = sup + R;
+      if (S.vel.y < -3.0) toast('Aterizare dură (' + (-S.vel.y).toFixed(1) + ' m/s)');
+      if (S.vel.y <= 0.05 && S.jumpT <= 0 && !inUp) {
+        if (!S.falling && !S.fromJump) toast('Aterizare');
+        S.mode = 'SOL'; S.vel.y = 0; S.lastV = S.vel.dot(fwd); S.fromJump = false; S.falling = false;
+      } else S.vel.y = Math.max(S.vel.y, 0);
+    }
+  }
+  if (S.pos.y < -5) reset();
+
+  // energie
+  S.power = Pw;
+  if (!dead) S.E = Math.max(0, S.E - Pw * dt);
+  if (S.E <= 0 && !S._deadMsg) { toast('Baterie descărcată'); S._deadMsg = true; }
+  if (S.E > 0) S._deadMsg = false;
+}
+
+// ------------------------------------------------------------------
+//  Radar
+// ------------------------------------------------------------------
+let radarAcc = 0;
+let rnd = Math.random;   // zgomot radar; în teste e reînsămânțat pentru rezultate reproductibile
+function radarScan(dt) {
+  for (let i = 0; i < RP_N; i++) rpAge[i] += dt;
+  if (!S.radar) return;
+  radarAcc += dt;
+  if (radarAcc < 0.1) return;   // 10 cadre/s
+  radarAcc = 0;
+  if (M.on && GR.c && S.mode === 'SOL') {   // felie orizontală pentru hartă (radarele dau și puncte la elevație ~0°)
+    const o2 = new THREE.Vector3(S.pos.x, S.pos.y + 0.05, S.pos.z);
+    for (let n = 0; n < 60; n++) {
+      const sgn = n % 2 ? 1 : -1, az = S.yaw + sgn * P.radarYaw + (rnd() - .5) * P.radarFov;
+      const dir = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
+      const h = castRay(o2, dir, P.radarRange);
+      const end = h ? h.p : o2.clone().addScaledVector(dir, P.radarRange);
+      gridRay(S.pos.x, S.pos.z, end.x, end.z, !!(h && h.o));
+    }
+  }
+  for (const s of [1, -1]) {
+    const o = new THREE.Vector3(s * Math.sin(P.radarYaw) * 0.06, 0.051, Math.cos(P.radarYaw) * 0.06).applyEuler(new THREE.Euler(S.pitch, S.yaw, S.roll, 'YXZ')).add(S.pos);
+    for (let n = 0; n < 70; n++) {
+      const az = S.yaw + s * P.radarYaw + (rnd() - .5) * P.radarFov;
+      const el = (rnd() - .5) * P.radarFov * 0.75;
+      const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+      const h = castRay(o, dir, P.radarRange);
+      if (M.on && GR.c && S.mode === 'SOL' && Math.abs(dir.y) < 0.12) {   // harta de ocupare: doar razele aproape orizontale, de la sol: liber de-a lungul razei, ocupat la ecou
+        const end = h ? h.p : o.clone().addScaledVector(dir, P.radarRange);
+        gridRay(S.pos.x, S.pos.z, end.x, end.z, !!(h && h.o));
+      }
+      if (!h || h.d < 0.12 || h.terrain) continue;   // ecourile solului sunt filtrate (ca la radarul real)
+      if (rnd() < 0.35) continue;    // nor rar, ca la un radar real
+      if (h.o && h.o.hmin) { const jj = 0.05 + h.d * 0.01, q = h.p; h.o.hits++;
+        h.o.hmin.min(new THREE.Vector3(q.x - rnd() * jj, q.y - rnd() * jj, q.z - rnd() * jj));
+        h.o.hmax.max(new THREE.Vector3(q.x + rnd() * jj, q.y + rnd() * jj, q.z + rnd() * jj)); }
+      const j = rpI; rpI = (rpI + 1) % RP_N;
+      const jit = 0.06 + h.d * 0.012;
+      rpPos[3 * j] = h.p.x + (rnd() - .5) * jit; rpPos[3 * j + 1] = h.p.y + (rnd() - .5) * jit; rpPos[3 * j + 2] = h.p.z + (rnd() - .5) * jit;
+      rpAge[j] = 0;
+      const c = new THREE.Color().setHSL(Math.min(h.d / P.radarRange, 1) * 0.6, 1, 0.55);
+      rpCol[3 * j] = c.r; rpCol[3 * j + 1] = c.g; rpCol[3 * j + 2] = c.b;
+    }
+  }
+}
+function radarRender() {
+  for (let i = 0; i < RP_N; i++) {
+    if (rpAge[i] > 2.5) { rpPos[3 * i + 1] = -999; }
+  }
+  rpGeo.attributes.position.needsUpdate = true; rpGeo.attributes.color.needsUpdate = true;
+  rpPts.visible = S.radar; fovGroup.visible = S.radar;
+  if (WORLD === 'bld') { drawGridMap(); return; }
+  // hartă 2D
+  const c = mapc.getContext('2d'), W = mapc.width, H = mapc.height, sc = W / 2 / P.radarRange;
+  c.fillStyle = '#0a1422'; c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(120,200,255,.18)'; c.lineWidth = 1;
+  for (const r of [3, 6, 9, 12]) { c.beginPath(); c.arc(W / 2, H / 2, r * sc, 0, 7); c.stroke(); }
+  // sectoarele radar
+  if (S.radar) {
+    c.fillStyle = 'rgba(64,224,255,.08)';
+    for (const s of [1, -1]) {
+      const a0 = -Math.PI / 2 - s * P.radarYaw - P.radarFov / 2, a1 = a0 + P.radarFov;
+      c.beginPath(); c.moveTo(W / 2, H / 2); c.arc(W / 2, H / 2, P.radarRange * sc, a0, a1); c.closePath(); c.fill();
+    }
+  }
+  const cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
+  for (let i = 0; i < RP_N; i++) {
+    if (rpAge[i] > 2.5 || !S.radar) continue;
+    const dx = rpPos[3 * i] - S.pos.x, dz = rpPos[3 * i + 2] - S.pos.z;
+    const lx = dx * cy - dz * sy;        // componenta spre stânga
+    const lz = dx * sy + dz * cy;        // înainte
+    const px = W / 2 - lx * sc, py = H / 2 - lz * sc;
+    if (px < 0 || py < 0 || px > W || py > H) continue;
+    c.globalAlpha = Math.max(0, 1 - rpAge[i] / 2.5);
+    c.fillStyle = `rgb(${rpCol[3 * i] * 255 | 0},${rpCol[3 * i + 1] * 255 | 0},${rpCol[3 * i + 2] * 255 | 0})`;
+    c.fillRect(px - 1.5, py - 1.5, 3, 3);
+  }
+  c.globalAlpha = 1;
+  c.fillStyle = '#ffb340'; c.beginPath(); c.moveTo(W / 2, H / 2 - 8); c.lineTo(W / 2 - 5, H / 2 + 5); c.lineTo(W / 2 + 5, H / 2 + 5); c.closePath(); c.fill();
+}
+const mapc = document.getElementById('mapc');
+const gridCv = document.createElement('canvas');
+function drawGridMap() {
+  const c = mapc.getContext('2d'), W = mapc.width, H = mapc.height;
+  c.fillStyle = '#0a1422'; c.fillRect(0, 0, W, H);
+  const sc = Math.min((W - 10) / BLD.W, (H - 10) / BLD.D), ox = W / 2, oy = H / 2;
+  const P2 = (x, z) => [ox + x * sc, oy - z * sc];
+  if (M.on && GR.c) {
+    if (gridCv.width !== GR.nx) { gridCv.width = GR.nx; gridCv.height = GR.nz; }
+    const g = gridCv.getContext('2d'), im = g.createImageData(GR.nx, GR.nz);
+    for (let j = 0; j < GR.nz; j++) for (let i = 0; i < GR.nx; i++) {
+      const v = GR.c[j * GR.nx + i], p = ((GR.nz - 1 - j) * GR.nx + i) * 4;
+      const col = v === 1 ? [232, 238, 247] : v === 0 ? [34, 62, 96] : [10, 20, 34];
+      im.data[p] = col[0]; im.data[p + 1] = col[1]; im.data[p + 2] = col[2]; im.data[p + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    const [ax, ay] = P2(GR.x0, GR.z0 + GR.nz * GR.res);
+    c.imageSmoothingEnabled = false; c.drawImage(gridCv, ax, ay, GR.nx * GR.res * sc, GR.nz * GR.res * sc);
+    if (M.path.length) { c.strokeStyle = '#40e0ff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(...P2(S.pos.x, S.pos.z)); for (let i = M.wp; i < M.path.length; i++) c.lineTo(...P2(M.path[i].x, M.path[i].y)); c.stroke(); }
+    for (const o of obstacles) if (o.orange && o.seen) {
+      const [x0, y0] = P2(o.min.x, o.max.z), w = (o.max.x - o.min.x) * sc, h = (o.max.z - o.min.z) * sc;
+      c.lineWidth = 2; c.strokeStyle = o === M.target ? '#ff3b00' : o.rejected ? '#7a8594' : '#ffb340'; c.strokeRect(x0 - 1, y0 - 1, w + 2, h + 2);
+      if (o === M.target) { c.fillStyle = '#ff7a00'; c.fillRect(x0, y0, w, h); }
+    }
+  } else {
+    c.fillStyle = '#9fb0c8'; c.font = '12px system-ui'; c.textAlign = 'center';
+    c.fillText('Harta se construiește', W / 2, H / 2 - 8); c.fillText('din radar în misiune (G)', W / 2, H / 2 + 8);
+  }
+  const [px, py] = P2(S.pos.x, S.pos.z);
+  c.save(); c.translate(px, py); c.rotate(-S.yaw + Math.PI); c.fillStyle = '#ffb340'; c.beginPath(); c.moveTo(0, 6); c.lineTo(-4, -4); c.lineTo(4, -4); c.closePath(); c.fill(); c.restore();
+}
+
+// ------------------------------------------------------------------
+//  Randare + cameră
+// ------------------------------------------------------------------
+const camPos = new THREE.Vector3(0, 0.6, -1.2), camLook = new THREE.Vector3();
+function updateVisuals(dt) {
+  drone.position.copy(S.pos);
+  drone.rotation.set(0, S.yaw, 0);
+  body.rotation.set(S.pitch, 0, S.roll);
+  cage.rotation.x = S.rollAng;
+  nucleus.rotation.x = S.nucSwing;
+  fan.rotation.y += (S.thr * 120 + 2) * dt;
+  for (const v of vanes) v.piv.rotation.x = THREE.MathUtils.clamp((S.pitch * Math.cos(v.a) + S.roll * Math.sin(v.a)) * 1.5 + S.yawRate * 0.15, -0.5, 0.5);
+
+  // jeturi
+  const eul = new THREE.Euler(S.pitch, S.yaw, S.roll, 'YXZ');
+  if (S.thr > 0.05) {
+    const p = new THREE.Vector3(0, -0.05, 0).applyEuler(eul).add(S.pos);
+    const v = new THREE.Vector3(0, -1, 0).applyEuler(eul).multiplyScalar(6 + S.thr * 10).add(S.vel);
+    emit(jetMain, p, v, 1.2, Math.ceil(S.thr * 22));
+  }
+  smallJets.forEach((sj, i) => {
+    const t = i === 0 ? S.sL : S.sR;   // i=0 -> +X (stânga în sensul de mers)
+    if (Math.abs(t) < 0.05) return;
+    const p = sj.clone().applyEuler(eul).add(S.pos);
+    const v = new THREE.Vector3(0, 0, t > 0 ? -1 : 1).applyEuler(eul).multiplyScalar(4 + Math.abs(t) * 6).add(S.vel);
+    if (t < 0) p.add(new THREE.Vector3(0, 0, 0.045).applyEuler(eul));
+    emit(jetSmall, p, v, 0.6, Math.ceil(Math.abs(t) * 6));
+  });
+  stepJet(jetMain, dt); stepJet(jetSmall, dt);
+
+  // cameră
+  const f = new THREE.Vector3(Math.sin(S.yaw), 0, Math.cos(S.yaw));
+  if (S.cam === 0) {
+    const want = S.pos.clone().addScaledVector(f, -1.1).add(new THREE.Vector3(0, 0.45, 0));
+    const hmin = terrainH(want.x, want.z) + 0.15; if (want.y < hmin) want.y = hmin;
+    camPos.lerp(want, 1 - Math.exp(-dt * 4));
+    camLook.lerp(S.pos.clone().addScaledVector(f, 0.6).add(new THREE.Vector3(0, 0.05, 0)), 1 - Math.exp(-dt * 8));
+    camera.position.copy(camPos); camera.lookAt(camLook); camera.fov = 60;
+  } else if (S.cam === 1) {
+    const p = new THREE.Vector3(0, 0.03, 0.12).applyEuler(new THREE.Euler(S.pitch * 0.5, S.yaw, S.roll * 0.5, 'YXZ')).add(S.pos);
+    camera.position.copy(p); camera.lookAt(p.clone().add(new THREE.Vector3(0, -0.05, 1).applyEuler(new THREE.Euler(S.pitch * 0.5, S.yaw, S.roll * 0.5, 'YXZ')))); camera.fov = 90;
+  } else if (S.cam === 2) {
+    camera.position.copy(S.pos).add(new THREE.Vector3(0, 7, -0.01)); camera.lookAt(S.pos); camera.fov = 55;
+  } else {
+    const want = new THREE.Vector3(S.pos.x * 0.35, 19, S.pos.z * 0.35 - 9);
+    camPos.lerp(want, 1 - Math.exp(-dt * 2)); camera.position.copy(camPos);
+    camLook.lerp(new THREE.Vector3(S.pos.x * 0.5, 0, S.pos.z * 0.5), 1 - Math.exp(-dt * 2)); camera.lookAt(camLook); camera.fov = 55;
+  }
+  if (beaconRot.visible) { beaconRot.rotation.y += dt * 9; beaconLight.intensity = 3 + 2 * Math.sin(performance.now() / 90); beaconDome.material.emissive.setHex(0xff5a00); }
+  else { beaconDome.material.emissive.setHex(0x220a00); }
+  camera.updateProjectionMatrix();
+  sun.position.copy(S.pos).add(new THREE.Vector3(8, 14, 6)); sun.target.position.copy(S.pos);
+}
+
+const el = id => document.getElementById(id);
+function hud() {
+  const sp = Math.hypot(S.vel.x, S.vel.z) * 3.6;
+  el('mode').textContent = (S.mode === 'SOL' ? 'SOL – rostogolire' : 'AER – zbor') + (S.auto ? ' · AUTONOM' : '');
+  el('mode').style.color = S.mode === 'SOL' ? '#6fdc8c' : '#7ec8ff';
+  el('spd').textContent = sp.toFixed(1) + ' km/h';
+  el('alt').textContent = Math.max(0, S.pos.y - R - terrainH(S.pos.x, S.pos.z)).toFixed(2) + ' m';
+  el('thr').textContent = Math.round(S.thr * 100) + ' %';
+  el('sthr').textContent = Math.round(S.sL * 100) + ' / ' + Math.round(S.sR * 100) + ' %';
+  el('pwr').textContent = Math.round(S.power) + ' W';
+  const pct = S.E / (P.Ewh * 3600) * 100;
+  el('bat').textContent = pct.toFixed(1) + ' %';
+  el('batbar').style.width = pct + '%';
+  el('batbar').style.background = pct > 30 ? '#6fdc8c' : pct > 12 ? '#ffb340' : '#ff6b6b';
+  const rem = S.E / Math.max(S.power, 1);
+  el('rem').textContent = rem > 3600 ? (rem / 3600).toFixed(1) + ' h' : rem > 60 ? Math.floor(rem / 60) + ' min ' + Math.floor(rem % 60) + ' s' : Math.floor(rem) + ' s';
+  el('flags').textContent = (S.radar ? 'ON' : 'OFF') + ' / ' + (S.auto || M.on ? 'ON' : 'OFF');
+  if (WORLD === 'bld') {
+    const names = { IDLE: 'în așteptare', SCAN: 'scanare 360°', EXPLORE: 'explorare', VERIFY: 'verificare dimensiune', APPROACH: 'APROPIERE RAPIDĂ', ALIGN: 'orientare spre țintă', BEACON: 'ȚINTĂ GĂSITĂ – GIROFAR', FAIL: 'încheiată fără țintă', POP_GO: 'spre punct de observare', POP_UP: 'decolare (observare)', POP_SPIN: 'observare 360° din aer', POP_DN: 'aterizare' };
+    el('misState').textContent = 'Misiune: ' + names[M.state];
+    el('misState').style.color = M.state === 'BEACON' ? '#ff8a2a' : M.state === 'FAIL' ? '#ff6b6b' : '#e8eef7';
+    el('misT').textContent = M.t.toFixed(1) + ' s';
+    if (M.on && GR.c) el('misCov').textContent = Math.round(coverage() * 100) + ' %';
+    el('misD').textContent = M.target ? boxDist2D(M.target, S.pos.x, S.pos.z).toFixed(2) + ' m' : '–';
+    el('misGo').textContent = M.on ? 'Oprește misiunea (G)' : 'Pornește misiunea (G)';
+    const html = M.log.map(x => '<li>' + x.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]) + '</li>').join('');
+    if (el('misLog').innerHTML !== html) el('misLog').innerHTML = html;
+  }
+}
+document.getElementById('misGo').addEventListener('click', () => onTap('KeyG'));
+document.getElementById('misNew').addEventListener('click', () => onTap('KeyN'));
+document.getElementById('misExt').addEventListener('click', () => onTap('KeyB'));
+document.getElementById('misAll').addEventListener('click', () => onTap('KeyT'));
+document.getElementById('resX').addEventListener('click', () => { el('res').style.display = 'none'; });
+function curScn() { const v = document.getElementById('scn').value; return v === 'random' ? undefined : v; }
+document.getElementById('scn').addEventListener('change', e => { e.target.blur(); setWorld('bld', curScn()); toast(BLD.name + ' – apasă G pentru misiune'); });
+function runAllUI() {
+  el('res').style.display = 'block'; el('resT').innerHTML = '<tr><td>Rulez testele…</td></tr>';
+  setTimeout(() => {
+    const rows = window.DRONA.runAll();
+    el('resT').innerHTML = '<tr><th>Scenariu</th><th>Țintă</th><th>Rezultat</th><th>Detecție</th><th>Confirmare</th><th>Poziționare</th><th>Dist. finală</th><th>Traseu</th><th>Energie</th></tr>' +
+      rows.map(r => `<tr><td>${r.name}</td><td>${r.target}</td><td class="${r.ok && !r.wrong ? 'ok' : 'bad'}">${r.ok && !r.wrong ? 'REUȘIT' : 'EȘUAT'}</td><td>${f1(r.tDetect)}</td><td>${f1(r.tConfirm)}</td><td>${f1(r.tArrive)}</td><td>${r.finalDist ? r.finalDist.toFixed(2) + ' m' : '–'}</td><td>${r.odo.toFixed(0)} m</td><td>${r.Wh.toFixed(2)} Wh</td></tr>`).join('');
+    el('resNote').textContent = `${rows.filter(r => r.ok && !r.wrong).length}/${rows.length} scenarii reușite · timpi în secunde de simulare · aceeași regulă: obiect portocaliu cu o dimensiune > 1,6 m, oprire la ~1 m, girofar.`;
+    setWorld('bld', curScn());
+  }, 50);
+}
+const f1 = v => v == null ? '–' : v.toFixed(1) + ' s';
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+function simTick(dt) {
+  const sub = 4;
+  for (let i = 0; i < sub; i++) step(dt / sub);
+  radarScan(dt);
+  missionUpdate(dt);
+}
+// ---------- Test automat (fără randare): window.DRONA.runTest(seed) ----------
+const TEST = { busy: false };
+window.DRONA = {
+  scenarios: SCENARIOS.map(s => ({ id: s.id, name: s.name, place: s.place, stim: s.stim })),
+  runScenario(id, maxT = 300, noise = 12345) { const r = this.runTest(id, maxT, noise); r.id = id; r.name = SCENARIOS.find(s => s.id === id).name; return r; },
+  runAll(maxT = 300, noise = 12345) { return SCENARIOS.map(s => this.runScenario(s.id, maxT, noise)); },
+  runTest(seed, maxT = 300, noise = 12345) {
+    TEST.busy = true; rnd = rng(noise);
+    setWorld('bld', seed); missionStart();
+    const dt = 1 / 60; let t = 0;
+    while (t < maxT && !['BEACON', 'FAIL'].includes(M.state)) { simTick(dt); t += dt; }
+    const res = { seed, ok: M.state === 'BEACON', target: BLD.target.name, size: Math.max(BLD.target.max.x - BLD.target.min.x, BLD.target.max.y, BLD.target.max.z - BLD.target.min.z),
+      tDetect: M.tDetect, tConfirm: M.tConfirm, tArrive: M.tArrive, finalDist: M.finalDist, odo: M.odo, Wh: (M.E0 - S.E) / 3600,
+      wrong: obstacles.filter(o => o.kind !== 'target' && o === M.target).length, state: M.state, pops: M.popN, log: [...M.log].reverse(), cov: coverage() };
+    TEST.busy = false; rnd = Math.random;
+    return res;
+  },
+  watch(seed) { setWorld('bld', seed); missionStart(); }
+};
+let last = performance.now();
+function loop(now) {
+  let dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (!TEST.busy) simTick(dt);
+  updateVisuals(dt);
+  radarRender();
+  hud();
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) el('toast').style.opacity = 0; }
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+// ---------- Acces cu parolă (se păstrează doar amprenta SHA-256) ----------
+const PW_HASH = 'd03466088881d2595b204faca58673aa59a0e3cf4647c8454a37ffaffa205258';
+async function sha256(t) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function unlock() {
+  document.body.classList.remove('locked');
+  document.getElementById('gate').remove();
+  try { sessionStorage.setItem('drona_ok', '1'); } catch (e) {}
+  last = performance.now();
+  requestAnimationFrame(loop);
+  toast('W/A/S/D – rulare · Spațiu – decolare · J – salt');
+}
+let ok = false;
+try { ok = sessionStorage.getItem('drona_ok') === '1'; } catch (e) {}
+if (ok) unlock();
+else document.getElementById('gateForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const v = document.getElementById('gatePw').value.trim();
+  const err = document.getElementById('gateErr');
+  try {
+    if (await sha256(v) === PW_HASH) unlock();
+    else { err.textContent = 'Parolă greșită.'; document.getElementById('gatePw').select(); }
+  } catch (x) { err.textContent = 'Browserul nu permite verificarea parolei.'; }
+});
+</script>
+</body>
+</html>
