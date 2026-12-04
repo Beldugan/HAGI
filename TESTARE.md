@@ -1,8 +1,11 @@
-# TESTARE – misiunea „găsește manechinul uman” (doar radar)
+# TESTARE – misiunea „găsește manechinul uman” (doar radar, cu detecția mișcării)
 
-Drona caută **un manechin uman** în 5 locații urbane, **fără cameră**: îl recunoaște numai după forma din norul de puncte al radarului, se oprește la **~1 m** de el și aprinde **girofarul**.
+Drona caută **un manechin uman** în 5 locații urbane, **fără cameră**: îl recunoaște numai după forma din norul de puncte al radarului și aprinde **girofarul**:
 
-În fiecare locație există **momeli cu formă asemănătoare** (siluetă de carton, cuier, stâlpi, dulapuri înalte, automate, tablouri electrice), **obiecte răsturnate care blochează intrări** și **moloz pe jos**. Un test e reușit doar dacă drona ajunge la manechin, fără să aprindă girofarul la o momeală, și se oprește la 0,7–1,3 m.
+- **manechin nemișcat → oprire la ~1,0 m**;
+- **manechin care se mișcă → oprire la ~0,5 m** (mișcarea e detectată prin efect Doppler).
+
+În fiecare locație există **momeli cu formă asemănătoare** (siluetă de carton, cuier, stâlpi, dulapuri înalte, automate, tablouri electrice), **obiecte răsturnate care blochează intrări** și **moloz pe jos**. Un test e reușit doar dacă drona ajunge la manechin, fără să aprindă girofarul la o momeală, aplică regula corectă (0,5 m / 1,0 m) și se oprește în toleranță (±0,25 m / ±0,3 m).
 
 ## Manechinul
 
@@ -19,6 +22,19 @@ Modelat din părți separate, ca să aibă o „semnătură” radar realistă: 
    - **volumul:** brațele și capul sunt în alt plan decât trunchiul (adâncime 6,5–36 cm) – o siluetă de carton e plată (< 5 cm).
 4. **Confirmare din 2 direcții:** „om” se decide doar dacă forma apare în privirile dintr-un sector de ±45° **și** obiectul a fost văzut de aproape din direcții separate de ≥ 45°. Dacă e neclar, drona se mută în jurul obiectului; după 3 priviri neclare amână obiectul.
 5. **Respingere:** prea înalt, parte de sus prea lată, plat sau fără umeri (văzut din ≥ 135°).
+
+## Detecția mișcării (Doppler)
+
+- Radarul de 60 GHz măsoară, pentru fiecare ecou, **viteza radială** (spre/dinspre senzor). În simulator: viteza reală a părții lovite, proiectată pe direcția razei, plus zgomot ±2 cm/s.
+- Un obiect e **„în mișcare”** dacă în ultimele 3 s a dat cel puțin 3 ecouri cu viteză radială peste 6 cm/s. Un obiect nemișcat nu poate depăși pragul (zgomotul e de 3 ori mai mic).
+- **Urmărire:** ecourile unui manechin care merge sunt păstrate relativ la poziția lui urmărită, ca forma să nu se „întindă” (ca tracker-ul de persoane al radarelor TI).
+- **Decizia:** imediat după recunoaștere, apoi continuu în apropiere; înainte de girofar drona mai „ascultă” 2 s. Dacă manechinul se mută în timp ce drona se poziționează, drona se reapropie.
+
+| Misiune | Mișcarea manechinului |
+|---|---|
+| Parcare subterană | flutură brațul ridicat (înainte-înapoi ±6 cm, sus-jos ±3 cm, 0,8 Hz) |
+| Stație de metrou | merge încolo și încoace pe peron, 2,4 m, 0,25 m/s, cu pauze de 1,5 s |
+| celelalte 3 | stă nemișcat |
 
 ## Laboratorul clasificatorului
 
@@ -46,35 +62,33 @@ Fiecare obiect, singur, privit de radar de la 1,3 / 1,6 / 2,0 m din 12 direcții
 |---|---|---|---|---|
 | 1 | Verificare clădire – birouri | în picioare, într-o încăpere (uneori cu brațul ridicat) | cuier, stâlp, 2 dulapuri înalte | uși blocate de mobilier răsturnat, moloz |
 | 2 | Hală logistică | pe culoarul închis la ambele capete | dulap de scule, cuier, motostivuitor | paleți răsturnați, raft prăbușit, moloz |
-| 3 | Parcare subterană | cu brațul ridicat, în nișa dintre mașini | dulap de incendiu, tablou electric | grindă de beton căzută, moloz |
+| 3 | Parcare subterană | **flutură brațul ridicat**, în nișa dintre mașini | dulap de incendiu, tablou electric | grindă de beton căzută, moloz |
 | 4 | Intersecție urbană | ascuns după dubă | siluetă de carton, stâlpi, copaci | stâlp căzut, schelă prăbușită, moloz |
-| 5 | Stație de metrou | la capătul blocat al peronului | siluetă publicitară de carton, cuier, automate, stâlp informativ | panouri căzute, moloz |
+| 5 | Stație de metrou | **merge pe peron**, la capătul blocat | siluetă publicitară de carton, cuier, automate, stâlp informativ | panouri căzute, moloz |
 
 ## Rezultate – rulare de referință (zgomot radar 12345)
 
-| Misiune | Rezultat | Primul ecou de siluetă | Recunoscut ca om | Poziționat | Distanță finală | Salturi | Traseu | Energie |
+| Misiune | Rezultat | Manechin | Recunoscut ca om | Girofar | Distanță finală | Salturi | Traseu | Energie |
 |---|---|---|---|---|---|---|---|---|
-| Verificare clădire – birouri | ✅ REUȘIT | 21.9 s | 49.1 s | 50.4 s | 1.06 m | 3 | 18 m | 1.99 Wh |
-| Hală logistică | ✅ REUȘIT | 227.1 s | 240.2 s | 241.5 s | 1.06 m | 7 | 277 m | 9.22 Wh |
-| Parcare subterană | ✅ REUȘIT | 182.9 s | 206.0 s | 207.4 s | 1.07 m | 3 | 193 m | 7.23 Wh |
-| Intersecție urbană | ✅ REUȘIT | 88.6 s | 102.8 s | 103.6 s | 1.14 m | 1 | 119 m | 3.30 Wh |
-| Stație de metrou | ✅ REUȘIT | 58.3 s | 70.9 s | 71.9 s | 1.08 m | 1 | 47 m | 2.24 Wh |
+| Verificare clădire – birouri | ✅ REUȘIT | nemișcat → 1,0 m | 46.9 s | 50.3 s | 1.10 m | 3 | 16 m | 1.95 Wh |
+| Hală logistică | ✅ REUȘIT | nemișcat → 1,0 m | 208.9 s | 211.3 s | 1.09 m | 5 | 224 m | 7.73 Wh |
+| Parcare subterană | ✅ REUȘIT | în mișcare → 0,5 m | 197.2 s | 198.9 s | 0.57 m | 3 | 178 m | 6.94 Wh |
+| Intersecție urbană | ✅ REUȘIT | nemișcat → 1,0 m | 135.2 s | 138.5 s | 1.06 m | 4 | 124 m | 4.79 Wh |
+| Stație de metrou | ✅ REUȘIT | în mișcare → 0,5 m | 158.6 s | 166.0 s | 0.61 m | 6 | 100 m | 5.78 Wh |
 
 ## Robustețe – 6 semințe de zgomot radar × 5 scenarii
 
-**30/30 teste reușite, 0 ținte greșite.**
+**30/30 teste reușite** (manechinul corect, regula corectă 0,5 / 1,0 m), **0 ținte greșite**.
 
-| Misiune | Reușite | Timp poziționare (min / mediu / max) | Salturi |
-|---|---|---|---|
-| Verificare clădire – birouri | 6/6 | 30 / 38 / 50 s | 0–3 |
-| Hală logistică | 6/6 | 186 / 208 / 241 s | 3–7 |
-| Parcare subterană | 6/6 | 172 / 207 / 260 s | 3–9 |
-| Intersecție urbană | 6/6 | 99 / 108 / 127 s | 1–3 |
-| Stație de metrou | 6/6 | 72 / 106 / 151 s | 0–5 |
+| Misiune | Reușite | Distanța cerută | Distanță finală (min – max) | Timp până la girofar (min / mediu / max) |
+|---|---|---|---|---|
+| Verificare clădire – birouri | 6/6 | 1.0 m | 1.01 – 1.10 m | 34 / 38 / 50 s |
+| Hală logistică | 6/6 | 1.0 m | 1.04 – 1.09 m | 175 / 199 / 238 s |
+| Parcare subterană | 6/6 | 0.5 m | 0.53 – 0.57 m | 187 / 206 / 265 s |
+| Intersecție urbană | 6/6 | 1.0 m | 0.93 – 1.11 m | 102 / 132 / 149 s |
+| Stație de metrou | 6/6 | 0.5 m | 0.43 – 0.63 m | 111 / 129 / 166 s |
 
-**Clădiri de birouri generate aleator** (manechin în picioare sau cu brațul ridicat, uși blocate, moloz): 18/20 reușite, 0 ținte greșite. Cele 2 eșecuri au fost depășiri ale limitei de 300 s.
-
-Fără cameră, misiunile durează mai mult: fiecare obiect cu înălțime de om trebuie privit de aproape, de obicei din două direcții (~5–10 s pe obiect).
+**Clădiri de birouri generate aleator** (manechin nemișcat, uși blocate, moloz): 18/20 reușite, 0 ținte greșite; cele 2 eșecuri sunt depășiri ale limitei de 300 s.
 
 ## Cum se rulează testele
 
@@ -93,6 +107,7 @@ DRONA._lab('dulap', [[1.6, 0], [1.6, 45]])  // laboratorul clasificatorului
 ## Limitări
 
 - Radarul e simulat prin trasare de raze cu zgomot; un IWR6843 real are rezoluție unghiulară mult mai slabă (zeci de grade), deci forma se obține doar acumulând puncte din mai multe poziții – exact ce face drona, dar cu mai mult zgomot.
-- Manechinele sunt statice: radarul nu poate folosi respirația sau bătăile inimii (micro-Doppler), cum ar putea la oameni reali.
+- Doppler-ul detectează doar mișcarea vizibilă (mers, brațe). La oameni reali, radarul de 60 GHz poate sesiza și respirația / bătăile inimii (micro-Doppler) – nemodelat aici.
+- Urmărirea manechinului care merge e ideală în simulator (poziția urmărită e exactă); un tracker real are erori de câțiva centimetri.
 - Doar poziția în picioare. Un manechin culcat sau așezat ar cere o scanare de sus (decolare și privire în jos).
 - Verificarea „e ceva sub punctul de aterizare?” presupune un senzor orientat în jos (ex. ToF).

@@ -29,7 +29,7 @@ Pe telefon și tabletă apar butoane pe ecran; perspectiva se rotește trăgând
 
 ## Misiuni predefinite – „găsește manechinul uman” (doar radar)
 
-Drona caută **un manechin uman** într-o locație urbană, **fără cameră**: îl recunoaște numai după forma din norul de puncte radar (cap îngust, umeri lați, volum), ignoră momelile cu formă asemănătoare (siluetă de carton, cuier, stâlpi, dulapuri), se oprește la ~1 m de el și aprinde girofarul.
+Drona caută **un manechin uman** într-o locație urbană, **fără cameră**: îl recunoaște numai după forma din norul de puncte radar (cap îngust, umeri lați, volum), ignoră momelile cu formă asemănătoare (siluetă de carton, cuier, stâlpi, dulapuri) și aprinde girofarul: **la ~1 m dacă manechinul stă, la ~0,5 m dacă se mișcă** (mișcarea e detectată prin efect Doppler).
 
 În toate scenariile sunt **obiecte răsturnate care blochează intrări** și **moloz pe jos**; drona rulează cât se poate și **zboară peste obstacolele scunde** doar când drumul pe sol e blocat sau mult mai lung.
 
@@ -37,13 +37,13 @@ Drona caută **un manechin uman** într-o locație urbană, **fără cameră**: 
 |---|---|---|
 | 1 | **Verificare clădire** – birouri, 6 încăperi | în picioare, într-o încăpere |
 | 2 | Hală logistică cu rafturi | pe culoarul blocat |
-| 3 | Parcare subterană | cu brațul ridicat, în nișa dintre mașini |
+| 3 | Parcare subterană | **flutură brațul**, în nișa dintre mașini → 0,5 m |
 | 4 | Intersecție urbană | ascuns după dubă (alături: o siluetă de carton) |
-| 5 | Stație de metrou | la capătul blocat al peronului |
+| 5 | Stație de metrou | **merge pe peron**, la capătul blocat → 0,5 m |
 
 Alegi misiunea din panoul din dreapta și apeși **G**. **T** rulează toate testele.
 
-**Rezultat: 30/30 teste reușite** pe cele 5 misiuni (6 semințe de zgomot radar), **0 ținte greșite**; 18/20 pe clădiri aleatoare. Laboratorul clasificatorului: 0 momeli acceptate ca om. Detalii în [TESTARE.md](TESTARE.md).
+**Rezultat: 30/30 teste reușite** pe cele 5 misiuni (6 semințe de zgomot radar), cu regula corectă 0,5 / 1,0 m și **0 ținte greșite**; 18/20 pe clădiri aleatoare. Detalii în [TESTARE.md](TESTARE.md).
 
 ![Testare automată](media/scenariu-all.png)
 
