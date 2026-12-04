@@ -87,6 +87,7 @@
   <div><b>J</b> salt peste obstacol &nbsp; <b>M</b> mod autonom (sol)</div>
   <div><b>R</b> radar &nbsp; <b>C</b> cameră (urmărire / FPV / sus / plan) &nbsp; <b>X</b> reset</div>
   <div><b>B</b> exterior ↔ clădire &nbsp; <b>N</b> clădire nouă &nbsp; <b>G</b> misiune: caută obiect portocaliu &gt; 1,6 m &nbsp; <b>T</b> rulează testele celor 5 scenarii</div>
+  <div><b>Rotiță mouse</b> apropiere / depărtare &nbsp; <b>Tragere cu mouse-ul</b> rotire perspectivă &nbsp; <b>V</b> sau dublu-clic: revenire</div>
   <div style="color:var(--mut);margin-top:4px">Sferă Ø210 mm · ~0,9 kg · EDF 70 mm + 2× EDF 30 mm · 2× radar 60 GHz. Valorile de masă, tracțiune și putere sunt estimări din proiect.</div>
 </div>
 
@@ -619,7 +620,7 @@ function reset() {
 reset();
 
 const keys = {};
-const tapKeys = new Set(['KeyR', 'KeyC', 'KeyM', 'KeyX', 'KeyJ', 'KeyB', 'KeyN', 'KeyG', 'KeyT']);
+const tapKeys = new Set(['KeyV', 'KeyR', 'KeyC', 'KeyM', 'KeyX', 'KeyJ', 'KeyB', 'KeyN', 'KeyG', 'KeyT']);
 addEventListener('keydown', e => {
   if (document.body.classList.contains('locked')) return;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -636,7 +637,8 @@ for (const b of document.querySelectorAll('#touch button')) {
 }
 function onTap(k) {
   if (k === 'KeyR') { S.radar = !S.radar; toast(S.radar ? 'Radar pornit' : 'Radar oprit'); }
-  if (k === 'KeyC') { const n = WORLD === 'bld' ? 4 : 3; S.cam = (S.cam + 1) % n; toast(['Cameră: urmărire', 'Cameră: FPV', 'Cameră: de sus', 'Cameră: plan clădire'][S.cam]); }
+  if (k === 'KeyV') { viewReset(); toast('Perspectivă implicită'); }
+  if (k === 'KeyC') { viewReset(); const n = WORLD === 'bld' ? 4 : 3; S.cam = (S.cam + 1) % n; toast(['Cameră: urmărire', 'Cameră: FPV', 'Cameră: de sus', 'Cameră: plan clădire'][S.cam]); }
   if (k === 'KeyB') { if (WORLD === 'ext') setWorld('bld', curScn()); else setWorld('ext'); toast(WORLD === 'bld' ? BLD.name + ' – apasă G pentru misiune' : 'Teren deschis'); }
   if (k === 'KeyN') { setWorld('bld'); toast('Clădire nouă #' + BLD.seed); }
   if (k === 'KeyG') { if (WORLD !== 'bld') { setWorld('bld', curScn()); } if (M.on) { missionStop(); toast('Misiune oprită'); } else { reset(); missionStart(); } }
@@ -1237,23 +1239,32 @@ function updateVisuals(dt) {
   });
   stepJet(jetMain, dt); stepJet(jetSmall, dt);
 
-  // cameră
-  const f = new THREE.Vector3(Math.sin(S.yaw), 0, Math.cos(S.yaw));
+  // cameră (rotiță = apropiere/depărtare, tragere cu mouse-ul = rotire perspectivă, dublu-clic / V = revenire)
+  const sph = (c, d, az, el) => new THREE.Vector3(c.x + d * Math.cos(el) * Math.sin(az), c.y + d * Math.sin(el), c.z + d * Math.cos(el) * Math.cos(az));
+  const kL = 1 - Math.exp(-dt * (VIEW.drag ? 30 : 6));
   if (S.cam === 0) {
-    const want = S.pos.clone().addScaledVector(f, -1.1).add(new THREE.Vector3(0, 0.45, 0));
+    const el = THREE.MathUtils.clamp(0.38 + VIEW.el, -0.15, 1.5);
+    const tgt = S.pos.clone().add(new THREE.Vector3(0, 0.05, 0));
+    const want = sph(tgt, 1.2 * VIEW.zoom, S.yaw + Math.PI + VIEW.az, el);
     const hmin = terrainH(want.x, want.z) + 0.15; if (want.y < hmin) want.y = hmin;
-    camPos.lerp(want, 1 - Math.exp(-dt * 4));
-    camLook.lerp(S.pos.clone().addScaledVector(f, 0.6).add(new THREE.Vector3(0, 0.05, 0)), 1 - Math.exp(-dt * 8));
+    camPos.lerp(want, 1 - Math.exp(-dt * (VIEW.drag ? 30 : 4)));
+    camLook.lerp(tgt, 1 - Math.exp(-dt * 8));
     camera.position.copy(camPos); camera.lookAt(camLook); camera.fov = 60;
   } else if (S.cam === 1) {
-    const p = new THREE.Vector3(0, 0.03, 0.12).applyEuler(new THREE.Euler(S.pitch * 0.5, S.yaw, S.roll * 0.5, 'YXZ')).add(S.pos);
-    camera.position.copy(p); camera.lookAt(p.clone().add(new THREE.Vector3(0, -0.05, 1).applyEuler(new THREE.Euler(S.pitch * 0.5, S.yaw, S.roll * 0.5, 'YXZ')))); camera.fov = 90;
+    const e = new THREE.Euler(S.pitch * 0.5 + VIEW.el * 0.5, S.yaw + VIEW.az * 0.5, S.roll * 0.5, 'YXZ');
+    const p = new THREE.Vector3(0, 0.03, 0.12).applyEuler(e).add(S.pos);
+    camera.position.copy(p); camera.lookAt(p.clone().add(new THREE.Vector3(0, -0.05, 1).applyEuler(e)));
+    camera.fov = THREE.MathUtils.clamp(90 * VIEW.zoom, 25, 120);
   } else if (S.cam === 2) {
-    camera.position.copy(S.pos).add(new THREE.Vector3(0, 7, -0.01)); camera.lookAt(S.pos); camera.fov = 55;
+    const el = THREE.MathUtils.clamp(1.55 + VIEW.el, 0.2, 1.565);
+    const want = sph(S.pos, 7 * VIEW.zoom, Math.PI + VIEW.az, el);
+    camPos.lerp(want, kL); camera.position.copy(camPos); camera.lookAt(S.pos); camera.fov = 55;
   } else {
-    const want = new THREE.Vector3(S.pos.x * 0.35, 19, S.pos.z * 0.35 - 9);
-    camPos.lerp(want, 1 - Math.exp(-dt * 2)); camera.position.copy(camPos);
-    camLook.lerp(new THREE.Vector3(S.pos.x * 0.5, 0, S.pos.z * 0.5), 1 - Math.exp(-dt * 2)); camera.lookAt(camLook); camera.fov = 55;
+    const c = new THREE.Vector3(S.pos.x * 0.5, 0, S.pos.z * 0.5);
+    const el = THREE.MathUtils.clamp(1.13 + VIEW.el, 0.15, 1.565);
+    const want = sph(c, 21 * VIEW.zoom, Math.PI + VIEW.az, el);
+    camPos.lerp(want, 1 - Math.exp(-dt * (VIEW.drag ? 30 : 2))); camera.position.copy(camPos);
+    camLook.lerp(c, 1 - Math.exp(-dt * 2)); camera.lookAt(camLook); camera.fov = 55;
   }
   if (beaconRot.visible) { beaconRot.rotation.y += dt * 9; beaconLight.intensity = 3 + 2 * Math.sin(performance.now() / 90); beaconDome.material.emissive.setHex(0xff5a00); }
   else { beaconDome.material.emissive.setHex(0x220a00); }
@@ -1261,6 +1272,28 @@ function updateVisuals(dt) {
   sun.position.copy(S.pos).add(new THREE.Vector3(8, 14, 6)); sun.target.position.copy(S.pos);
 }
 
+// ---------- Perspectivă: rotiță mouse, tragere, pinch pe ecran tactil ----------
+const VIEW = { zoom: 1, az: 0, el: 0, drag: false };
+function viewReset() { VIEW.zoom = 1; VIEW.az = 0; VIEW.el = 0; }
+{
+  const cv = renderer.domElement;
+  cv.style.touchAction = 'none';
+  const zoomBy = f => { VIEW.zoom = THREE.MathUtils.clamp(VIEW.zoom * f, 0.25, 4); };
+  cv.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0012))); }, { passive: false });
+  const pts = new Map(); let pinch0 = 0;
+  cv.addEventListener('pointerdown', e => { if (document.body.classList.contains('locked')) return; cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); VIEW.drag = true;
+    if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch0 = Math.hypot(p.x - q.x, p.y - q.y); } });
+  cv.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    if (pts.size === 1) { VIEW.az -= (e.clientX - p.x) * 0.006; VIEW.el += (e.clientY - p.y) * 0.005; VIEW.el = THREE.MathUtils.clamp(VIEW.el, -1.6, 1.6); }
+    p.x = e.clientX; p.y = e.clientY;
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0 > 0) zoomBy(pinch0 / d); pinch0 = d; }
+  });
+  const up = e => { pts.delete(e.pointerId); if (!pts.size) VIEW.drag = false; pinch0 = 0; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('dblclick', viewReset);
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+}
 const el = id => document.getElementById(id);
 function hud() {
   const sp = Math.hypot(S.vel.x, S.vel.z) * 3.6;

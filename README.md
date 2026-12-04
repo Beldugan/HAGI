@@ -21,8 +21,11 @@ Simulator 3D interactiv (Three.js) al dronei sferice DRONA: o sferă de Ø210 mm
 | G | pornește / oprește misiunea autonomă |
 | T | rulează testele celor 5 misiuni predefinite |
 | X | reset |
+| Rotiță mouse | apropiere / depărtare (în FPV: zoom optic) |
+| Tragere cu mouse-ul | rotire perspectivă în jurul dronei |
+| V / dublu-clic | revenire la perspectiva implicită |
 
-Pe telefon și tabletă apar butoane pe ecran.
+Pe telefon și tabletă apar butoane pe ecran; perspectiva se rotește trăgând cu un deget și se apropie/depărtează cu două degete (pinch).
 
 ## Misiuni predefinite – „găsește obiectul portocaliu > 1,6 m”
 
