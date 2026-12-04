@@ -86,9 +86,9 @@
   <div><b>Q / E</b> deplasare laterală (în aer)</div>
   <div><b>J</b> salt peste obstacol &nbsp; <b>M</b> mod autonom (sol)</div>
   <div><b>R</b> radar &nbsp; <b>C</b> cameră (urmărire / FPV / sus / plan) &nbsp; <b>X</b> reset</div>
-  <div><b>B</b> exterior ↔ clădire &nbsp; <b>N</b> clădire nouă &nbsp; <b>G</b> misiune: caută obiect portocaliu &gt; 1,6 m &nbsp; <b>T</b> rulează testele celor 5 scenarii</div>
+  <div><b>B</b> exterior ↔ clădire &nbsp; <b>N</b> clădire nouă &nbsp; <b>G</b> misiune: caută manechinul uman (doar radar) &nbsp; <b>T</b> rulează testele celor 5 scenarii</div>
   <div><b>Rotiță mouse</b> apropiere / depărtare &nbsp; <b>Tragere cu mouse-ul</b> rotire perspectivă &nbsp; <b>V</b> sau dublu-clic: revenire</div>
-  <div style="color:var(--mut);margin-top:4px">Sferă Ø210 mm · ~0,9 kg · EDF 70 mm + 2× EDF 30 mm · 2× radar 60 GHz. Valorile de masă, tracțiune și putere sunt estimări din proiect.</div>
+  <div style="color:var(--mut);margin-top:4px">Sferă Ø210 mm · ~0,9 kg · EDF 70 mm + 2× EDF 30 mm · 2× radar 60 GHz (fără cameră în misiune). Valorile de masă, tracțiune și putere sunt estimări din proiect.</div>
 </div>
 
 <div id="mis" class="panel">
@@ -244,7 +244,7 @@ function mat(color, rough = .85, emissive = 0) {
   return matCache[k] || (matCache[k] = new THREE.MeshStandardMaterial({ color, roughness: rough, emissive }));
 }
 const orangeMat = new THREE.MeshStandardMaterial({ color: ORANGE, roughness: .5, emissive: 0x331400 });
-function clearWorld() { for (const ch of [...bldGroup.children]) { bldGroup.remove(ch); ch.geometry?.dispose(); } BLD.obstacles = []; }
+function clearWorld() { for (const ch of [...bldGroup.children]) { bldGroup.remove(ch); ch.geometry?.dispose(); } BLD.obstacles = []; BLD.groups = []; BLD.target = null; }
 function setFloor(W, D, base, line, tile = 1, marks) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
   c.fillStyle = base; c.fillRect(0, 0, 128, 128); c.strokeStyle = line; c.lineWidth = 2; c.strokeRect(0, 0, 128, 128);
@@ -272,8 +272,37 @@ function perimeter(W, D, h, color, t = 0.2) {
   addBox(-W2 - t, -D2 - t, W2 + t, -D2, h, color, 'wall'); addBox(-W2 - t, D2, W2 + t, D2 + t, h, color, 'wall');
   addBox(-W2 - t, -D2, -W2, D2, h, color, 'wall'); addBox(W2, -D2, W2 + t, D2, h, color, 'wall');
 }
-const target = (x, z, w, d, h, name) => (BLD.target = boxC(x, z, w, d, h, orangeMat, 'target', { orange: true, name }));
-const decoyOrange = (x, z, w, d, h, name) => boxC(x, z, w, d, h, orangeMat, 'decoy', { orange: true, name });
+const decoyOrange = (x, z, w, d, h, name) => boxC(x, z, w, d, h, orangeMat, 'furn', { name });   // conuri, lăzi etc. (culoarea nu mai contează: fără cameră)
+// ---------- obiecte compuse (manechin, siluetă, cuier): mai multe cutii = un singur obiect pentru radar ----------
+function newGroup(kind, name) {
+  const g = { kind, name, parts: [], min: new THREE.Vector3(1e9, 1e9, 1e9), max: new THREE.Vector3(-1e9, -1e9, -1e9), hits: 0, pts: [], bmin: new THREE.Vector3(), bmax: new THREE.Vector3(), views: 0, isGroup: true };
+  (BLD.groups = BLD.groups || []).push(g); return g;
+}
+function part(g, x0, y0, z0, x1, y1, z1, material) {
+  if (typeof material === 'number') material = mat(material);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), material);
+  m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.castShadow = m.receiveShadow = true; bldGroup.add(m);
+  const o = { mesh: m, min: new THREE.Vector3(x0, y0, z0), max: new THREE.Vector3(x1, y1, z1), kind: g.kind, hits: 0, g, name: g.name,
+    hmin: new THREE.Vector3(1e9, 1e9, 1e9), hmax: new THREE.Vector3(-1e9, -1e9, -1e9), id: BLD.obstacles.length };
+  BLD.obstacles.push(o); g.parts.push(o); g.min.min(o.min); g.max.max(o.max); return o;
+}
+const SKIN = 0xd9b99b, CLOTH = 0x3d4f6b;
+// manechin în picioare (≈1,75 m): picioare cu spațiu între ele, trunchi, brațe, gât, cap. rot = true → umerii pe axa z
+function mannequin(x, z, rot, kind = 'target', name = 'manechin uman', opt = {}) {
+  const g = newGroup(kind, name), flat = opt.flat ? 0.012 : 0;
+  const P = (a0, y0, b0, a1, y1, b1, c) => rot ? part(g, x + b0, y0, z + a0, x + b1, y1, z + a1, c) : part(g, x + a0, y0, z + b0, x + a1, y1, z + b1, c);   // a = axa umerilor, b = adâncime
+  const d = (dd) => flat ? flat : dd;
+  const col = opt.color || SKIN, cl = opt.cloth || CLOTH;
+  P(-0.18, 0, -d(0.08), -0.04, 0.86, d(0.08), cl); P(0.04, 0, -d(0.08), 0.18, 0.86, d(0.08), cl);            // picioare (spațiu 8 cm)
+  P(-0.19, 0.86, -d(0.12), 0.19, 1.45, d(0.12), cl);                                                       // trunchi
+  P(-0.285, 0.82, -d(0.045), -0.205, 1.42, d(0.045), col);                                                 // braț stâng
+  if (opt.armUp) P(0.205, 1.42, -d(0.045), 0.285, 2.0, d(0.045), col); else P(0.205, 0.82, -d(0.045), 0.285, 1.42, d(0.045), col);   // braț drept (sau ridicat)
+  P(-0.05, 1.45, -d(0.05), 0.05, 1.52, d(0.05), col);                                                       // gât
+  P(-0.1, 1.52, -d(0.115), 0.1, 1.75, d(0.115), col);                                                        // cap
+  if (kind === 'target') BLD.target = g;
+  return g;
+}
+function coatRack(x, z) { const g = newGroup('tall', 'cuier'); part(g, x - 0.03, 0, z - 0.03, x + 0.03, 1.75, z + 0.03, 0x5a4632); part(g, x - 0.26, 1.6, z - 0.03, x + 0.26, 1.66, z + 0.03, 0x5a4632); part(g, x - 0.03, 1.6, z - 0.26, x + 0.03, 1.66, z + 0.26, 0x5a4632); return g; }
 const tallOther = (x, z, w, d, h, color, name) => boxC(x, z, w, d, h, color, 'tall', { name });
 // ---------- obstacole răsturnate + moloz ----------
 const toppled = (x, z, w, d, h, color, name) => boxC(x, z, w, d, h, color, 'debris', { name });
@@ -281,7 +310,7 @@ const DEB = [0x6f6a62, 0x8a8378, 0x5b5650, 0x9c9488, 0x7a6a58];
 function freeSpot(x, z, rad) {
   if (Math.abs(x) > BLD.W / 2 - rad - 0.1 || Math.abs(z) > BLD.D / 2 - rad - 0.1) return false;
   if (Math.hypot(x - BLD.start.x, z - BLD.start.z) < 1.6) return false;
-  if (BLD.target && boxDist2D(BLD.target, x, z) < 1.5) return false;
+  if (BLD.target && boxDist2D(BLD.target, x, z) < 1.6) return false;
   for (const o of BLD.obstacles) if (x > o.min.x - rad - 0.28 && x < o.max.x + rad + 0.28 && z > o.min.z - rad - 0.28 && z < o.max.z + rad + 0.28) return false;
   return true;
 }
@@ -356,19 +385,14 @@ function buildBuilding(seed) {
       box(p.x - w / 2, p.z - d / 2, p.x + w / 2, p.z + d / 2, h, pal[Math.floor(r() * pal.length)], 'furn');
     }
   }
-  const types = [['dulap portocaliu', 0.6, 0.45, 1.85], ['stâlp portocaliu', 0.25, 0.25, 1.75], ['grindă portocalie culcată', 1.9, 0.3, 0.35], ['panou portocaliu', 1.75, 0.12, 1.0]];
   const others = rooms.map((_, i) => i).filter(i => i !== startRoom);
   const tr = rooms[others[Math.floor(r() * others.length)]];
-  let tt = [...types[Math.floor(r() * types.length)]];
-  if (r() < 0.5) [tt[1], tt[2]] = [tt[2], tt[1]];
-  let p = place(tr, tt[1], tt[2], 0.7);
+  const rot = r() < 0.5;
+  let p = place(tr, rot ? 0.3 : 0.6, rot ? 0.6 : 0.3, 0.8);
   if (!p) p = { x: (tr.x0 + tr.x1) / 2, z: (tr.z0 + tr.z1) / 2 };
-  target(p.x, p.z, tt[1], tt[2], tt[3], tt[0]);
-  for (let i = 0; i < 2; i++) {
-    const w = 0.35 + r() * 0.5, d = 0.35 + r() * 0.5, h = 0.3 + r() * 0.7;
-    const q = place(rooms[Math.floor(r() * 6)], w, d); if (!q) continue;
-    decoyOrange(q.x, q.z, w, d, h, 'obiect portocaliu mic');
-  }
+  mannequin(p.x, p.z, rot, 'target', 'manechin uman', { armUp: r() < 0.3 });
+  { const q = place(rooms[Math.floor(r() * 6)], 0.55, 0.55, 0.6); if (q) coatRack(q.x, q.z); }
+  { const q = place(rooms[Math.floor(r() * 6)], 0.25, 0.25, 0.6); if (q) tallOther(q.x, q.z, 0.25, 0.25, 1.8, 0x8a8f99, 'stâlp'); }
   for (let i = 0; i < 2; i++) {
     const w = 0.6, d = 0.5, h = 1.9 + r() * 0.3;
     const q = place(rooms[Math.floor(r() * 6)], w, d); if (!q) continue;
@@ -390,9 +414,9 @@ function buildBuilding(seed) {
 
 // ---------- Scenarii urbane predefinite ----------
 const SCENARIOS = [
-  { id: 'cladire', name: 'Verificare clădire – birouri', place: 'Clădire de birouri, 6 încăperi', stim: 'stâlp portocaliu 1,75 m',
+  { id: 'cladire', name: 'Verificare clădire – birouri', place: 'Clădire de birouri, 6 încăperi', stim: 'manechin în picioare, într-o încăpere',
     build() { buildBuilding(7919); BLD.name = this.name; } },
-  { id: 'depozit', name: 'Hală logistică', place: 'Depozit cu rafturi înalte, culoare de 2,5 m', stim: 'stivă de cutii portocalii 1,80 m',
+  { id: 'depozit', name: 'Hală logistică', place: 'Depozit cu rafturi înalte, culoare de 2,5 m', stim: 'manechin pe culoarul blocat',
     build() {
       clearWorld(); BLD.W = 26; BLD.D = 18; BLD.sky = 0x262b33; BLD.name = this.name;
       setFloor(26, 18, '#9a9d9f', '#8d9092', 2, [[0, -7.4, 24, 0.12, 0xf2c94c], [0, 7.6, 24, 0.12, 0xf2c94c]]);
@@ -401,15 +425,16 @@ const SCENARIOS = [
       for (const p of [[-7, -3.6, 1.2, 0.8, 0.9], [3, -0.2, 1.2, 0.8, 0.4], [-4, 3.0, 1.2, 0.8, 1.1], [6.5, 6.6, 1.2, 0.8, 0.6], [-11.5, 2.2, 1.2, 0.8, 1.2]]) boxC(p[0], p[1], p[2], p[3], p[4], 0x8b5a2b, 'furn');
       tallOther(11.8, -6.0, 1.2, 2.2, 2.1, 0xf2c94c, 'motostivuitor galben');
       tallOther(0.25, -7.8, 0.4, 0.4, 4.0, 0x7d858f, 'stâlp de hală');
-      decoyOrange(-6.0, -3.25, 0.6, 0.6, 0.5, 'ladă portocalie mică'); decoyOrange(0.25, 4.0, 0.6, 0.6, 0.6, 'ladă portocalie mică');
-      target(8.0, 3.3, 0.9, 0.9, 1.8, 'stivă de cutii portocalii');
+      decoyOrange(-6.0, -3.25, 0.6, 0.6, 0.5, 'ladă'); decoyOrange(0.25, 4.0, 0.6, 0.6, 0.6, 'ladă');
+      tallOther(-11.6, -1.0, 0.6, 0.5, 1.85, 0x2e5c9a, 'dulap de scule'); coatRack(-12.2, 6.5);
+      mannequin(8.0, 3.4, false, 'target', 'manechin uman');
       BLD.start.set(-11.5, R, -7.5); BLD.startYaw = Math.PI / 2;
       const r = rng(hashId(this.id));   // culoarul țintei blocat la ambele capete
       toppled(1.25, 3.75, 0.6, 2.5, 0.5, 0x8b5a2b, 'paleți răsturnați'); toppled(10.75, 3.75, 0.6, 2.6, 0.45, 0x6f6a62, 'raft prăbușit');
       toppled(-5.0, -0.1, 1.9, 0.5, 0.4, 0x8b5a2b, 'paleți căzuți');
       rubblePile(r, 11.6, 3.7, 4, 1.0); rubblePile(r, 1.0, 3.7, 3, 0.9); rubble(r, 22);
     } },
-  { id: 'parcare', name: 'Parcare subterană', place: 'Parcare cu stâlpi și mașini parcate', stim: 'dulap de incendiu portocaliu 1,80 m',
+  { id: 'parcare', name: 'Parcare subterană', place: 'Parcare cu stâlpi și mașini parcate', stim: 'manechin cu brațul ridicat, în nișă',
     build() {
       clearWorld(); BLD.W = 28; BLD.D = 18; BLD.sky = 0x1b1f26; BLD.name = this.name;
       const marks = []; for (let x = -13; x <= 13; x += 2.4) { marks.push([x, 6.6, 0.1, 4.6]); marks.push([x, -6.6, 0.1, 4.6]); }
@@ -422,15 +447,15 @@ const SCENARIOS = [
       [-12.0, -7.0, -4.6, 0.2, 2.6, 7.4, 9.8, 12.2].forEach((x, i) => boxC(x, -6.7, 1.8, 4.2, 1.45, cars[(i + 3) % cars.length], 'furn'));
       decoyOrange(-4.0, 0.0, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(-3.4, 0.7, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(2.0, -1.0, 0.3, 0.3, 0.7, 'con rutier');
       decoyOrange(-13.4, -0.5, 0.5, 1.0, 0.6, 'cutie de nisip portocalie');
-      tallOther(13.6, 0, 0.4, 0.8, 1.9, 0x7f8c8d, 'tablou electric gri');
-      target(8.4, 8.6, 0.8, 0.35, 1.8, 'dulap de incendiu portocaliu');
+      tallOther(13.6, 0, 0.4, 0.8, 1.9, 0x7f8c8d, 'tablou electric gri'); tallOther(-13.75, 2.6, 0.3, 0.6, 1.8, 0xc0392b, 'dulap de incendiu');
+      mannequin(8.4, 8.25, false, 'target', 'manechin uman', { armUp: true });
       BLD.start.set(-12.5, R, 0); BLD.startYaw = Math.PI / 2;
       const r = rng(hashId(this.id));   // accesul spre nișa țintei blocat de o grindă căzută
       toppled(8.4, 4.35, 3.1, 0.4, 0.42, 0x9aa0a6, 'grindă de beton căzută');
       toppled(-6.9, -3.0, 1.8, 0.35, 0.35, 0x9aa0a6, 'barieră răsturnată'); toppled(-0.2, 2.6, 0.4, 1.6, 0.4, 0x7f8c8d, 'tablă căzută');
       rubblePile(r, 8.4, 3.8, 5, 1.2); rubble(r, 26);
     } },
-  { id: 'strada', name: 'Intersecție urbană', place: 'Stradă cu blocuri, mașini, stâlpi, copaci', stim: 'gard de șantier portocaliu 2,0 m',
+  { id: 'strada', name: 'Intersecție urbană', place: 'Stradă cu blocuri, mașini, stâlpi, copaci', stim: 'manechin ascuns după dubă',
     build() {
       clearWorld(); BLD.W = 32; BLD.D = 24; BLD.sky = 0x9cc4e4; BLD.name = this.name;
       const marks = []; for (let x = -15; x <= 15; x += 3) if (Math.abs(x) > 5) marks.push([x, 0, 1.6, 0.15]);
@@ -448,8 +473,9 @@ const SCENARIOS = [
       tallOther(-11, 3.7, 0.35, 0.35, 3.0, 0x6b4a2b, 'copac'); tallOther(11, -3.7, 0.35, 0.35, 3.0, 0x6b4a2b, 'copac');
       boxC(-3.2, 5.2, 1.6, 0.5, 0.5, 0x6b4a2b, 'furn'); boxC(13.5, 3.6, 0.5, 0.5, 0.9, 0x2e7d32, 'furn');
       decoyOrange(-1.0, 1.2, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(0.2, 1.6, 0.3, 0.3, 0.7, 'con rutier'); decoyOrange(1.4, 2.0, 0.3, 0.3, 0.7, 'con rutier');
-      decoyOrange(12.0, -1.6, 0.8, 0.6, 1.1, 'container reciclare portocaliu');
-      target(-4.45, -10.2, 0.12, 2.0, 1.0, 'gard de șantier portocaliu');
+      decoyOrange(12.0, -1.6, 0.8, 0.6, 1.1, 'container reciclare');
+      mannequin(-1.5, 2.6, false, 'decoy', 'siluetă de carton', { flat: true, color: 0xc8a882, cloth: 0xa07850 });
+      mannequin(-4.25, -10.6, true, 'target', 'manechin uman');
       BLD.start.set(-14.0, R, 0.8); BLD.startYaw = Math.PI / 2;
       const r = rng(hashId(this.id));   // buzunarul cu ținta închis de un stâlp căzut și o schelă prăbușită
       toppled(-4.25, -5.6, 1.5, 0.3, 0.3, 0x6c737a, 'stâlp de iluminat căzut');
@@ -457,7 +483,7 @@ const SCENARIOS = [
       toppled(8.0, 5.0, 2.2, 0.5, 0.4, 0x6b4a2b, 'copac căzut');
       rubblePile(r, -2.0, -6.0, 4, 1.0); rubble(r, 28);
     } },
-  { id: 'metrou', name: 'Stație de metrou', place: 'Peron cu coloane, bănci, automate, chioșc', stim: 'stâlp informativ portocaliu 2,0 m',
+  { id: 'metrou', name: 'Stație de metrou', place: 'Peron cu coloane, bănci, automate, chioșc', stim: 'manechin la capătul blocat al peronului',
     build() {
       clearWorld(); BLD.W = 34; BLD.D = 12; BLD.sky = 0x232a33; BLD.name = this.name;
       setFloor(34, 12, '#b9b4aa', '#aaa59b', 1.5, [[0, 2.65, 34, 0.25, 0xf2c94c]]);
@@ -469,8 +495,9 @@ const SCENARIOS = [
       tallOther(-15.0, -5.6, 0.8, 0.5, 1.7, 0x2e5c9a, 'automat de bilete'); tallOther(-13.8, -5.6, 0.8, 0.5, 1.7, 0x2e5c9a, 'automat de bilete');
       boxC(5.0, -5.05, 2.0, 1.5, 2.4, 0xf2f2f2, 'tall', { name: 'chioșc' });
       tallOther(-3.0, -5.7, 0.35, 0.35, 2.2, 0x7d858f, 'stâlp informativ gri');
-      decoyOrange(-6.0, -4.0, 0.45, 0.45, 0.9, 'coș de gunoi portocaliu'); decoyOrange(9.0, -5.5, 0.45, 0.45, 0.9, 'coș de gunoi portocaliu');
-      target(-14.6, 2.2, 0.35, 0.35, 2.0, 'stâlp informativ portocaliu');
+      decoyOrange(-6.0, -4.0, 0.45, 0.45, 0.9, 'coș de gunoi'); decoyOrange(9.0, -5.5, 0.45, 0.45, 0.9, 'coș de gunoi');
+      mannequin(1.5, -4.6, false, 'decoy', 'siluetă publicitară de carton', { flat: true, color: 0xc8a882, cloth: 0x2f6db5 }); coatRack(7.5, 1.9);
+      mannequin(-14.6, 1.9, false, 'target', 'manechin uman');
       BLD.start.set(11.0, R, -3.0); BLD.startYaw = -Math.PI / 2;
       const r = rng(hashId(this.id));   // capătul de vest al peronului închis de panouri căzute
       toppled(-12.0, -3.3, 0.5, 5.4, 0.42, 0x5b5650, 'panou publicitar căzut'); toppled(-12.0, 1.55, 0.5, 2.5, 0.4, 0x5b5650, 'panou publicitar căzut');
@@ -901,19 +928,22 @@ function nextPopup() {   // punct liber, cât mai departe de punctele de observa
   return (best >= 0 && (bd > 3.5 || !M.pops.length)) ? best : -1;
 }
 function boxDist2D(o, x, z) { const dx = Math.max(o.min.x - x, 0, x - o.max.x), dz = Math.max(o.min.z - z, 0, z - o.max.z); return Math.hypot(dx, dz); }
-function estSize(o) { if (o.hits < 10) return 0; return Math.max(o.hmax.x - o.hmin.x, o.hmax.y - o.hmin.y, o.hmax.z - o.hmin.z) - 0.08; }
 
 const M = { on: false, state: 'IDLE', t: 0, path: [], wp: 0, target: null, verify: null, replanT: 0, dwell: 0, log: [], tDetect: null, tConfirm: null, tArrive: null, E0: 0, odo: 0, lastP: new THREE.Vector2(), stuckT: 0, stuckP: new THREE.Vector2(), bad: new Set(), goalK: -1, det: 0, finalDist: null, ctrl: { f: 0, t: 0 }, scanYaw: 0, air: { up: 0, dn: 0 }, planFail: 0, pops: [], popN: 0, rescans: 0, hop: null, hopN: 0, dijT: -9 };
 function mlog(t) { M.log.unshift('[' + M.t.toFixed(1) + ' s] ' + t); if (M.log.length > 12) M.log.pop(); }
 function missionStart() {
   if (WORLD !== 'bld') return;
   gridInit();
-  for (const o of obstacles) { o.hits = 0; o.hmin.set(1e9, 1e9, 1e9); o.hmax.set(-1e9, -1e9, -1e9); o.seen = false; o.rejected = false; o.vtries = 0; }
+  M.cands = [];
+  for (const o of obstacles) { if (!o.g && o.kind !== 'wall' && o.kind !== 'rubble') M.cands.push(o); }
+  for (const g of BLD.groups || []) M.cands.push(g);
+  for (const g of [...obstacles, ...(BLD.groups || [])]) { g.hits = 0; g.pts = []; g.bmin = new THREE.Vector3(); g.bmax = new THREE.Vector3(); g.views = 0; g.vc = new Int16Array(8); g.seen = false; g.rejected = false; g.vtries = 0; g.partial = false; g.reopen = 0; g.vpos = []; }
   Object.assign(M, { on: true, state: 'SCAN', t: 0, path: [], wp: 0, target: null, verify: null, replanT: 0, dwell: 0, log: [], tDetect: null, tConfirm: null, tArrive: null, E0: S.E, odo: 0, stuckT: 0, goalK: -1, det: 0, finalDist: null, scanYaw: 0, planFail: 0, pops: [], popN: 0, rescans: 0, hop: null, hopN: 0, dijT: -9 });
   M.ctrl.l = 0;
   M.air.up = M.air.dn = 0;
   M.bad = new Set(); M.lastP.set(S.pos.x, S.pos.z); M.stuckP.set(S.pos.x, S.pos.z);
-  radarAcc = 0; M.stuckN = 0; M.hopBan = []; M.hfT = -9;
+  M.vAnchor = null; M.viewId = 0;
+  radarAcc = 0; M.stuckN = 0; M.hopBan = []; M.hfT = -9; M.escN = 0;
   S.radar = true; S.auto = false;
   mlog('Start: scanare 360° cu radarul');
   document.body.classList.remove('beacon');
@@ -999,6 +1029,26 @@ function cameraSweep() {   // ce a acoperit deja camera AI (pentru căutare vizu
     for (let t = 0; t <= n; t++) { const k = gIdx(cam.x + dir.x * L * t / n, cam.z + dir.z * L * t / n); if (k >= 0) GR.cam[k] = 1; }
   }
 }
+function roomy(k, r = 0.35) {   // nicio celulă ocupată pe o rază r (loc de aterizare încăpător)
+  const n = Math.ceil(r / GR.res), i0 = k % GR.nx, j0 = Math.floor(k / GR.nx);
+  for (let dj = -n; dj <= n; dj++) for (let di = -n; di <= n; di++) { const i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= GR.nx || j >= GR.nz) return false; if (GR.c[j * GR.nx + i] === 1 && di * di + dj * dj <= n * n) return false; }
+  return true;
+}
+function reachCount(limit = 60) {   // câte celule pot atinge pe sol de aici (detectează „cutii” între obstacole)
+  inflate(); const s0 = gIdx(S.pos.x, S.pos.z); if (s0 < 0) return 0;
+  const seen = new Set([s0]), q = [s0];
+  while (q.length && seen.size < limit) { const k = q.shift(), i = k % GR.nx, j = Math.floor(k / GR.nx);
+    for (const [di, dj] of NB) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= GR.nx || b >= GR.nz) continue; const n = b * GR.nx + a; if (seen.has(n) || GR.c[n] === 1) continue;
+      if (GR.blk[n] && Math.hypot(gX(n) - S.pos.x, gZ(n) - S.pos.z) > 0.9) continue; seen.add(n); q.push(n); } }
+  return seen.size;
+}
+function escapeHop() {   // zbor de evadare la 1,8 m spre cel mai apropiat loc larg (peste mașini, mobilier)
+  inflate(); let best = -1, bd = 1e9;
+  for (let k = 0; k < GR.c.length; k++) { if (GR.c[k] !== 0 || GR.blk[k]) continue; const dd = Math.hypot(gX(k) - S.pos.x, gZ(k) - S.pos.z); if (dd < 1.2 || dd > 6 || dd >= bd || !roomy(k, 0.45)) continue; bd = dd; best = k; }
+  if (best < 0) return false;
+  M.hop = { to: new THREE.Vector2(gX(best), gZ(best)), alt: 1.8, phase: 'up', resume: 'EXPLORE', t: 0, blockT: 0 }; M.state = 'HOP'; M.hopN++; M.escN = (M.escN || 0) + 1;
+  mlog('Închis între obstacole înalte → zbor de evadare la 1,8 m'); return true;
+}
 function planHopFrontier() {   // zonă necunoscută dincolo de un obstacol scund (ex. ușă blocată) → zbor peste el
   inflate();
   const near = new Uint8Array(GR.c.length);
@@ -1009,41 +1059,35 @@ function planHopFrontier() {   // zonă necunoscută dincolo de un obstacol scun
 function planCamFrontier() {   // celule libere încă nevăzute de cameră
   return planTo(k => GR.c[k] === 0 && !GR.blk[k] && !GR.cam[k] && !M.bad.has(k) && Math.abs(gX(k)) < BLD.W / 2 - 0.2 && Math.abs(gZ(k)) < BLD.D / 2 - 0.2 && Math.hypot(gX(k) - S.pos.x, gZ(k) - S.pos.z) > 0.8, true);
 }
-function cameraSees(o) {
-  const cam = new THREE.Vector3(S.pos.x, S.pos.y + 0.06, S.pos.z);
-  const pts = [new THREE.Vector3((o.min.x + o.max.x) / 2, Math.min(o.max.y - 0.05, 0.4), (o.min.z + o.max.z) / 2), new THREE.Vector3((o.min.x + o.max.x) / 2, o.max.y * 0.8, (o.min.z + o.max.z) / 2)];
-  for (const p of pts) {
-    const v = p.clone().sub(cam), dist = v.length(); if (dist > 9) continue;
-    let a = Math.atan2(v.x, v.z) - S.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
-    if (Math.abs(a) > THREE.MathUtils.degToRad(50)) continue;
-    const h = castRay(cam, v.normalize(), dist + 0.3);
-    if (h && h.o === o) return true;
-  }
-  return false;
+const spreadOk = g => g.pts.length > 60 && viewSpread(g) >= 90;
+function confirmHuman(g, k) {
+  M.target = g; M.tConfirm = M.t; M.verify = null;
+  mlog('Radar: ' + k.why + ' → MANECHIN UMAN');
+  if (M.state.startsWith('POP')) M.state = 'POP_DN'; else if (M.state === 'HOP') M.hop.resume = 'APPROACH'; else { M.state = 'APPROACH'; M.path = []; if (!planStandoff(g, 1.0)) mlog('Încă nu am drum liber – continui harta'); }
 }
 function missionUpdate(dt) {
   if (!M.on) return;
   M.t += dt;
   M.odo += Math.hypot(S.pos.x - M.lastP.x, S.pos.z - M.lastP.y); M.lastP.set(S.pos.x, S.pos.z);
-  // ---- percepție: cameră AI (culoare) + radar (dimensiune), la 5 Hz
+  // ---- percepție doar cu radarul: obiecte cu formă de om în picioare → verificare de aproape, la 5 Hz
   M.det += dt;
   if (M.det >= 0.2) {
     M.det = 0;
     if (GR.cam && S.mode === 'SOL') cameraSweep();
-    for (const o of obstacles) {
-      if (!o.orange || o.rejected) continue;
-      if (!o.seen && cameraSees(o)) {
-        o.seen = true; mlog('Camera AI: obiect portocaliu detectat');
-        if (o.kind === 'target' && M.tDetect === null) M.tDetect = M.t;
+    for (const g of M.cands) {
+      if (g.rejected || g === M.target) continue;
+      if (!g.seen && candidate(g)) {
+        g.seen = true; const D = dims(g); mlog('Radar: siluetă candidată (h ≈ ' + D.ey.toFixed(2) + ' m)');
+        if (g.kind === 'target' && M.tDetect === null) M.tDetect = M.t;
       }
-      if (o.seen && !M.target && estSize(o) >= 1.6) {
-        M.target = o; M.tConfirm = M.t; M.verify = null;
-        mlog('Radar: dimensiune ~' + estSize(o).toFixed(2) + ' m ≥ 1,6 m → ȚINTĂ');
-        if (M.state.startsWith('POP')) { M.state = 'POP_DN'; } else if (M.state === 'HOP') { M.hop.resume = 'APPROACH'; } else { M.state = 'APPROACH'; if (!planStandoff(o, 1.0)) mlog('Încă nu am drum liber – continui harta'); }
+      if (!g.seen || M.target) continue;
+      if (spreadOk(g)) {   // văzut suficient → clasific direct, fără deplasare
+        const k = classify(g);
+        if (k.c === 'om') { confirmHuman(g, k); break; }
       }
-      if (o.seen && !M.target && !M.verify && (M.state === 'EXPLORE' || M.state === 'POP_SPIN' || M.state === 'POP_GO') && o.vtries < 2) {
-        if (M.state === 'POP_SPIN') { M.verify = o; M.vfrom = null; M.state = 'POP_DN'; mlog('Obiect portocaliu văzut din aer – aterizez și măsor'); continue; }
-        M.verify = o; M.vfrom = null; M.state = 'VERIFY'; planStandoff(o, 1.9); mlog('Mă apropii pentru măsurare radar');
+      if (!M.verify && (M.state === 'EXPLORE' || M.state === 'POP_SPIN' || M.state === 'POP_GO') && g.vtries < 3) {
+        if (M.state === 'POP_SPIN') { M.verify = g; M.state = 'POP_DN'; mlog('Siluetă văzută din aer – aterizez și o examinez'); continue; }
+        M.verify = g; M.state = 'VERIFY'; planStandoff(g, 1.6); mlog('Mă apropii pentru clasificare radar');
       }
     }
   }
@@ -1081,6 +1125,7 @@ function missionUpdate(dt) {
           M.planFail++;
           if (!M.path.length && M.planFail >= 3) {
             M.planFail = 0;
+            if (reachCount() < 50 && (M.escN || 0) < 4 && escapeHop()) break;
             if (coverage() < 0.8 && M.rescans < 3) { M.rescans++; M.state = 'SCAN'; M.scanYaw = 0; mlog('Rescanare 360° pentru a extinde harta'); }
             else { M.state = 'POP_GO'; M.path = []; mlog('Hartă completă fără țintă → zboruri de observare peste mobilier'); }
           }
@@ -1088,21 +1133,25 @@ function missionUpdate(dt) {
       }
       break;
     }
-    case 'VERIFY': {
+    case 'VERIFY': {   // privesc obiectul de la ~1,6 m; dacă forma e neclară, mă mut cu ≥ 90° în jurul lui
       const o = M.verify;
-      if (M.replanT > 1.5 && !M.path.length) { M.replanT = 0; planStandoff(o, 1.9); }
+      if (M.replanT > 1.5 && !M.path.length) { M.replanT = 0; planStandoff(o, 1.6); }
       const arrived = follow(2.4, 0.15);
-      const farFromFirst = !M.vfrom || Math.hypot(S.pos.x - M.vfrom.x, S.pos.z - M.vfrom.y) > 2.0;
-      if (arrived || (boxDist2D(o, S.pos.x, S.pos.z) < 2.1 && farFromFirst)) {
+      const farFromPrev = o.vpos.every(v => Math.hypot(S.pos.x - v.x, S.pos.z - v.y) > 1.8);
+      if (arrived || (boxDist2D(o, S.pos.x, S.pos.z) < 1.8 && farFromPrev && losTo(gIdx(S.pos.x, S.pos.z), o))) {
         if (faceTo((o.min.x + o.max.x) / 2, (o.min.z + o.max.z) / 2)) M.dwell += dt;
-        if (M.dwell > 1.0) {
-          M.dwell = 0; const e = estSize(o);
-          if (e < 1.6 && o.vtries < 2) {
-            const fx = S.pos.x, fz = S.pos.z; o.vtries++;
-            if (planTo(k => openCell(k) && !GR.blk[k] && Math.abs(boxDist2D(o, gX(k), gZ(k)) - 1.9) < 0.12 && Math.hypot(gX(k) - fx, gZ(k) - fz) > 2.2 && losTo(k, o))) { mlog('Radar: ~' + e.toFixed(2) + ' m – măsor și din altă parte'); M.vfrom = new THREE.Vector2(fx, fz); break; }
+        if (M.dwell > 2.5) {
+          const k = classify(o);
+          if (k.c === 'nesigur' && (k.why === 'prea puține ecouri' || k.why.endsWith('din lateral') === false && M.dwell < 3.5) && M.dwell < 5) break;   // mai stau puțin, adun ecouri
+          M.dwell = 0; o.vpos.push(new THREE.Vector2(S.pos.x, S.pos.z)); o.vtries++;
+          if (k.c === 'om') { confirmHuman(o, k); break; }
+          if (k.c === 'nu') { o.rejected = true; o.partial = k.why.startsWith('prea puține'); mlog('Radar: ' + k.why + ' → nu e om'); M.verify = null; M.state = 'EXPLORE'; M.path = []; M.replanT = 99; break; }
+          // nesigur → altă poziție, cât mai departe unghiular de cele anterioare
+          const cx = (o.min.x + o.max.x) / 2, cz = (o.min.z + o.max.z) / 2;
+          if (o.vtries < 3 && planTo(kk => openCell(kk) && !GR.blk[kk] && Math.abs(boxDist2D(o, gX(kk), gZ(kk)) - 1.6) < 0.15 && o.vpos.every(v => { const a1 = Math.atan2(v.x - cx, v.y - cz), a2 = Math.atan2(gX(kk) - cx, gZ(kk) - cz); return Math.abs(Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2))) > 0.75; }) && losTo(kk, o), true)) {
+            mlog('Radar: ' + k.why + ' – privesc și din lateral'); break;
           }
-          if (e < 1.6 && o.hits >= 10) { o.rejected = true; o.partial = e > 0.75; mlog('Radar: ~' + e.toFixed(2) + ' m < 1,6 m → ignorat'); }
-          else if (e < 1.6) { o.vtries = Math.max(0, o.vtries - 1); o.retry = (o.retry || 0) + 1; if (o.retry > 4) o.rejected = true; mlog('Prea puține ecouri radar – revin mai târziu, din alt loc'); }
+          o.rejected = true; o.partial = true; mlog('Formă neclară după ' + o.vtries + ' priviri → amân');
           M.verify = null; M.state = 'EXPLORE'; M.path = []; M.replanT = 99;
         }
       }
@@ -1123,13 +1172,14 @@ function missionUpdate(dt) {
       if (faceTo((o.min.x + o.max.x) / 2, (o.min.z + o.max.z) / 2)) {
         M.state = 'BEACON'; M.tArrive = M.t; M.finalDist = boxDist2D(o, S.pos.x, S.pos.z);
         mlog('GIROFAR ACTIV – la ' + M.finalDist.toFixed(2) + ' m de țintă');
-        beaconRot.visible = true; document.body.classList.add('beacon'); toast('Țintă găsită – girofar aprins');
+        beaconRot.visible = true; document.body.classList.add('beacon'); toast('Manechin găsit – girofar aprins');
       }
       break;
     }
     case 'POP_GO': {
       if (!M.path.length) {
         const k = nextPopup();
+        if (k < 0 && M.popN === 0 && (M.escN || 0) < 4 && escapeHop()) break;
         if (k < 0 || M.popN >= 6) { M.state = 'FAIL'; mlog('Nicio țintă găsită după ' + M.popN + ' zboruri de observare'); break; }
         if (!planTo(n => n === k, true)) { M.pops.push(new THREE.Vector2(gX(k), gZ(k))); break; }
       }
@@ -1185,15 +1235,16 @@ function missionUpdate(dt) {
         if (d < 0.15 && sup >= 0.03 && !H.abort && (H.moved || 0) < 3) {   // sub punctul de aterizare e un obstacol → caut cel mai apropiat loc liber
           inflate(); let best = -1, bd = 9;
           const G = H.goal || H.to;
-          for (let k = 0; k < GR.c.length; k++) { if (!openCell(k) || GR.blk[k]) continue; const xx = gX(k), zz = gZ(k), dd = Math.hypot(xx - S.pos.x, zz - S.pos.z); if (dd > 2.5 || dd < 0.2 || supportHeight(xx, zz, 5) >= 0.03) continue; const sc = dd * 0.5 + Math.hypot(xx - G.x, zz - G.y); if (sc < bd || best < 0) { bd = sc; best = k; } }
+          for (let k = 0; k < GR.c.length; k++) { if (!openCell(k) || GR.blk[k] || !roomy(k)) continue; const xx = gX(k), zz = gZ(k), dd = Math.hypot(xx - S.pos.x, zz - S.pos.z); if (dd > 2.5 || dd < 0.2 || supportHeight(xx, zz, 5) >= 0.03) continue; const sc = dd * 0.5 + Math.hypot(xx - G.x, zz - G.y); if (sc < bd || best < 0) { bd = sc; best = k; } }
           if (best >= 0) { H.to = new THREE.Vector2(gX(best), gZ(best)); H.moved = (H.moved || 0) + 1; mlog('Obstacol sub punctul de aterizare – îl mut'); }
+          else { H.abort = true; mlog('Niciun loc liber de aterizare aproape – cobor controlat'); }
         }
         M.air.up = 0; M.air.dn = (d < 0.15 && sup < 0.03) || H.abort || H.t > 30 ? 1 : 0;
         if (!M.air.dn) hold(); if (sup >= 0.03 && alt < sup + 0.3 && !(H.abort || H.t > 30)) { M.air.up = 1; M.air.dn = 0; }
         if (S.mode === 'SOL') {
           M.air.dn = 0; M.ctrl.l = 0; M.state = H.resume; M.path = []; M.replanT = 99; M.stuckT = 0; M.stuckP.set(S.pos.x, S.pos.z);
           if (!H.abort) mlog('Aterizare după obstacol');
-          for (const o of obstacles) if (o.orange && o.rejected && o.partial && (o.reopen || 0) < 2) { o.rejected = false; o.vtries = 0; o.partial = false; o.reopen = (o.reopen || 0) + 1; }
+          for (const o of M.cands) if (o.rejected && o.partial && (o.reopen || 0) < 2) { o.rejected = false; o.vtries = 0; o.vpos = []; o.partial = false; o.reopen = (o.reopen || 0) + 1; }
           M.hop = null;
         }
       }
@@ -1355,9 +1406,7 @@ function radarScan(dt) {
       }
       if (!h || h.d < 0.12 || h.terrain) continue;   // ecourile solului sunt filtrate (ca la radarul real)
       if (rnd() < 0.35) continue;    // nor rar, ca la un radar real
-      if (h.o && h.o.hmin) { const jj = 0.05 + h.d * 0.01, q = h.p; h.o.hits++;
-        h.o.hmin.min(new THREE.Vector3(q.x - rnd() * jj, q.y - rnd() * jj, q.z - rnd() * jj));
-        h.o.hmax.max(new THREE.Vector3(q.x + rnd() * jj, q.y + rnd() * jj, q.z + rnd() * jj)); }
+      if (h.o && M.on) radarPoint(h.o.g || h.o, h.p, h.d, S.pos);
       const j = rpI; rpI = (rpI + 1) % RP_N;
       const jit = 0.06 + h.d * 0.012;
       rpPos[3 * j] = h.p.x + (rnd() - .5) * jit; rpPos[3 * j + 1] = h.p.y + (rnd() - .5) * jit; rpPos[3 * j + 2] = h.p.z + (rnd() - .5) * jit;
@@ -1366,6 +1415,106 @@ function radarScan(dt) {
       rpCol[3 * j] = c.r; rpCol[3 * j + 1] = c.g; rpCol[3 * j + 2] = c.b;
     }
   }
+}
+// ---------- nor de puncte radar pe obiect + clasificator de formă (fără cameră) ----------
+function radarPoint(g, q, d, from) {
+  if (!g.pts) return;
+  if (!M.vAnchor || Math.hypot(from.x - M.vAnchor.x, from.z - M.vAnchor.z) > 0.8 || Math.abs(from.y - M.vAnchor.y) > 0.5) { M.vAnchor = from.clone(); M.viewId = (M.viewId || 0) + 1; }   // o „privire” = ecourile adunate dintr-o poziție
+  const n = 0.012 + d * 0.003, p = [q.x + (rnd() - .5) * 2 * n, q.y + (rnd() - .5) * 2 * n, q.z + (rnd() - .5) * 2 * n, M.viewId, from.x, from.z];
+  if (!g.hits) { g.bmin.set(p[0], p[1], p[2]); g.bmax.set(p[0], p[1], p[2]); } else { g.bmin.min(new THREE.Vector3(...p)); g.bmax.max(new THREE.Vector3(...p)); }
+  g.hits++;
+  if (g.pts.length < 900) g.pts.push(p); else g.pts[Math.floor(rnd() * 900)] = p;
+  const az = Math.atan2(q.x - from.x, q.z - from.z), bin = Math.floor((az + Math.PI) / (Math.PI / 4)) % 8; g.vc[bin]++; if (g.vc[bin] >= 15) g.views |= 1 << bin;   // direcții din care a fost văzut bine (≥ 15 ecouri)
+}
+const viewSpread = g => { let best = 0; for (let a = 0; a < 8; a++) if (g.views >> a & 1) for (let b = 0; b < 8; b++) if (g.views >> b & 1) { const dd = Math.min(Math.abs(a - b), 8 - Math.abs(a - b)); best = Math.max(best, dd); } return best * 45; };
+function dims(g) { return { ex: g.bmax.x - g.bmin.x, ey: g.bmax.y, ez: g.bmax.z - g.bmin.z }; }
+function candidate(g) {   // formă compatibilă cu un om în picioare: înălțime 1,4–2,05 m, amprentă mică
+  if (g.hits < 14) return false;
+  const { ex, ey, ez } = dims(g);
+  return ey > 1.4 && ey < 2.05 && Math.max(ex, ez) < 0.95 && Math.min(ex, ez) < 0.65;
+}
+function bandW(pts, y0, y1) {   // lățime (max) și adâncime (min) a punctelor dintr-o felie orizontală; robust la zgomot (percentile 5–95 / 10–90)
+  const xs = [], zs = [];
+  for (const p of pts) if (p[1] >= y0 && p[1] <= y1) { xs.push(p[0]); zs.push(p[2]); }
+  const n = xs.length; if (!n) return { n: 0, w: 0, d: 0 };
+  xs.sort((a, b) => a - b); zs.sort((a, b) => a - b);
+  const q = (v, f) => v[Math.min(n - 1, Math.max(0, Math.round(f * (n - 1))))];
+  const wx = q(xs, .97) - q(xs, .03), wz = q(zs, .97) - q(zs, .03), dx = q(xs, .9) - q(xs, .1), dz = q(zs, .9) - q(zs, .1);
+  return wx >= wz ? { n, w: wx, d: dz, wx, wz } : { n, w: wz, d: dx, wx, wz };
+}
+function headBand(pts, y0, y1) {   // banda capului; dacă alături e un braț ridicat (grup îngust, separat de un gol), măsor doar capul
+  const P = pts.filter(p => p[1] >= y0 && p[1] <= y1); if (P.length < 2) return bandW(P, -1, 9);
+  const full = bandW(P, -1, 9);
+  const rx = Math.max(...P.map(p => p[0])) - Math.min(...P.map(p => p[0])), rz = Math.max(...P.map(p => p[2])) - Math.min(...P.map(p => p[2]));
+  const ax = rx >= rz ? 0 : 2; P.sort((a, b) => a[ax] - b[ax]);
+  const cl = []; let cur = [P[0]];
+  for (let i = 1; i < P.length; i++) { if (P[i][ax] - P[i - 1][ax] > 0.045) { cl.push(cur); cur = []; } cur.push(P[i]); }
+  cl.push(cur); if (cl.length < 2) return full;
+  const ext = c => { const v = c.map(p => p[ax]); return Math.max(...v) - Math.min(...v); };
+  cl.sort((a, b) => ext(b) - ext(a));   // capul = grupul cel mai lat; brațele = grupuri înguste
+  const main = bandW(cl[0], -1, 9);
+  const armLike = cl.length <= 3 && cl.slice(1).every(c => c.length >= 4 && ext(c) <= 0.14);   // max. 2 brațe, fiecare cu ecouri dense
+  return (armLike && main.w <= 0.3 && ext(cl[0]) >= 0.1 && cl[0].length >= 4) ? { ...main, n: P.length } : full;
+}
+function classifyPts(pts, spread) {   // forma de om într-un nor de puncte: cap îngust sus, umeri lați dedesubt, volum
+  if (pts.length < 20) return { c: 'nesigur', why: 'prea puține ecouri' };
+  let top = -1; for (const p of pts) if (p[1] > top) top = p[1];
+  if (top > 2.05) return { c: 'nu', why: 'prea înalt (' + top.toFixed(2) + ' m)' };
+  // 2 treceri: umeri → axa corpului → creștetul (cel mai înalt ecou din coloana centrală; un braț ridicat poate fi mai sus)
+  let headTop = top, shW = 0, shB = null, ax = 0, S = [], c0 = 0;
+  for (let it = 0; it < 2; it++) {
+    shW = 0; shB = null; for (let y = headTop - 0.25; y > headTop - 0.75; y -= 0.08) { const b = bandW(pts, y - 0.08, y); if (b.n >= 8 && b.w > shW) { shW = b.w; shB = b; } }
+    if (!shB) break;
+    ax = shB.wx >= shB.wz ? 0 : 2;
+    S = pts.filter(p => p[1] >= headTop - 0.75 && p[1] <= headTop - 0.25).map(p => p[ax]).sort((a, b) => a - b);
+    c0 = (S[Math.floor(S.length * 0.05)] + S[Math.floor(S.length * 0.95)]) / 2;
+    const col = pts.filter(p => Math.abs(p[ax] - c0) <= 0.15 && p[1] > top - 0.7).map(p => p[1]).sort((a, b) => b - a);
+    if (col.length >= 3) headTop = col[1];
+  }
+  const oth = 2 - ax;
+  const sh = bandW(pts, headTop - 0.75, headTop - 0.25);
+  const H = pts.filter(p => p[1] >= headTop - 0.2 && p[1] <= headTop + 0.02);
+  if (H.length < 8 || sh.n < 15 || !shB) return { c: 'nesigur', why: 'prea puține ecouri' };
+  const inW = H.filter(p => Math.abs(p[ax] - c0) <= 0.15), outL = H.filter(p => p[ax] - c0 < -0.15), outR = H.filter(p => p[ax] - c0 > 0.15);
+  const ext = (A, k) => A.length ? Math.max(...A.map(p => p[k])) - Math.min(...A.map(p => p[k])) : 0;
+  const gapEmpty = sgn => !H.some(p => { const o = (p[ax] - c0) * sgn; return o > 0.15 && o < 0.18; });   // golul dintre cap și braț
+  const above = sgn => pts.some(p => p[1] > headTop + 0.15 && (p[ax] - c0) * sgn > 0.15);   // ceva care urcă clar peste cap (≥ 15 cm), pe acea parte
+  const narrowStrip = (A, sgn) => A.length >= 3 && ext(A, ax) <= 0.14 && gapEmpty(sgn);
+  const armSide = (A, sgn) => narrowStrip(A, sgn) && above(sgn);   // braț ridicat: bandă îngustă, separată de cap, care urcă peste cap
+  const H12 = H.filter(p => p[1] >= headTop - 0.12), oL = H12.filter(p => p[ax] - c0 < -0.15), oR = H12.filter(p => p[ax] - c0 > 0.15);   // decizia „prea lat” doar pe ultimii 12 cm (nu prinde vârful brațelor coborâte)
+  const wideTop = H12.length >= 10 && ((oL.length >= 2 && oR.length >= 2 && !above(-1) && !above(1)) || (oL.length >= 3 && !narrowStrip(oL, -1) && !above(-1)) || (oR.length >= 3 && !narrowStrip(oR, 1) && !above(1)));
+  const ambig = (outL.length >= 2 && !armSide(outL, -1)) || (outR.length >= 2 && !armSide(outR, 1));
+  const headW = Math.max(ext(inW, ax), Math.min(ext(inW, oth), 0.4));
+  const hv = inW.map(p => p[ax]).sort((a, b) => a - b), hc = hv.length ? (hv[0] + hv[hv.length - 1]) / 2 : c0;
+  const symm = Math.min(hc - S[Math.floor(S.length * 0.05)], S[Math.floor(S.length * 0.95)] - hc) >= 0.14;   // umerii ies de ambele părți ale capului
+  const txt = 'cap ' + headW.toFixed(2) + ' m, umeri ' + shW.toFixed(2) + ' m, adâncime ' + sh.d.toFixed(2) + ' m';
+  if (wideTop && H12.length >= 15) return { c: 'nu', why: txt + ' – partea de sus e prea lată pentru un cap' };
+  const humanLike = !wideTop && !ambig && symm && inW.length >= 6 && shW >= 0.36 && headW <= 0.3 && ext(inW, ax) / shW <= 0.6;
+  if (humanLike && sh.d >= 0.065 && sh.d <= 0.36) return { c: 'om', why: txt };   // volum: brațele/capul sunt în alt plan decât trunchiul
+  if (humanLike && sh.d < 0.05 && (spread >= 90 || sh.n > 40)) return { c: 'nu', why: txt + ' – plat (siluetă de carton)' };
+  if (!humanLike && spread >= 135 && shW < 0.32) return { c: 'nu', why: txt + ' – fără umeri' };
+  if (!humanLike && spread >= 135 && !wideTop && headW > 0.34) return { c: 'nu', why: txt };
+  if (!humanLike && spread >= 90 && wideTop) return { c: 'nu', why: txt + ' – partea de sus e prea lată' };
+  return { c: 'nesigur', why: txt };
+}
+function classify(g) {   // „om” doar dacă privirile dintr-un sector de ±45° în jurul obiectului arată cap îngust + umeri lați + volum
+  const spread = viewSpread(g), cx = (g.bmin.x + g.bmax.x) / 2, cz = (g.bmin.z + g.bmax.z) / 2;
+  const near = g.pts.filter(p => Math.hypot(p[4] - cx, p[5] - cz) < 2.6);   // doar ecouri de aproape (dense, cu zgomot mic)
+  const ang = near.map(p => Math.atan2(p[4] - cx, p[5] - cz));
+  { const bins = new Int16Array(8); for (const a of ang) bins[Math.floor((a + Math.PI) / (Math.PI / 4)) % 8]++;   // din câte direcții (în jurul obiectului) l-am privit de aproape
+    let sp = 0; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (bins[i] >= 25 && bins[j] >= 25) sp = Math.max(sp, Math.min(Math.abs(i - j), 8 - Math.abs(i - j)) * 45);
+    var nearSpread = sp; }
+  const U = classifyPts(g.pts, spread);
+  if (U.c === 'nu') return U;   // imaginea de ansamblu contrazice clar forma de om
+  let best = null;
+  for (let a0 = -Math.PI; a0 < Math.PI; a0 += Math.PI / 8) {
+    const P = near.filter((p, i) => Math.abs(Math.atan2(Math.sin(ang[i] - a0), Math.cos(ang[i] - a0))) <= Math.PI / 4);
+    if (P.length < 50) continue;
+    const r = classifyPts(P, 0); if (r.c === 'om') { if (nearSpread >= 45) return r; best = { c: 'nesigur', why: r.why + ' – confirm și din lateral', n: 1e9 }; continue; }   // „om” doar după priviri din ≥ 2 direcții
+    if (!best || P.length > best.n) best = { ...r, n: P.length };
+  }
+  if (U.c === 'om') return { c: 'nesigur', why: U.why + ' – de confirmat dintr-o singură direcție' };
+  return best && best.why !== 'prea puține ecouri' ? { c: 'nesigur', why: best.why } : U;
 }
 function radarRender() {
   for (let i = 0; i < RP_N; i++) {
@@ -1421,7 +1570,7 @@ function drawGridMap() {
     const [ax, ay] = P2(GR.x0, GR.z0 + GR.nz * GR.res);
     c.imageSmoothingEnabled = false; c.drawImage(gridCv, ax, ay, GR.nx * GR.res * sc, GR.nz * GR.res * sc);
     if (M.path.length) { c.strokeStyle = '#40e0ff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(...P2(S.pos.x, S.pos.z)); for (let i = M.wp; i < M.path.length; i++) c.lineTo(...P2(M.path[i].x, M.path[i].y)); c.stroke(); }
-    for (const o of obstacles) if (o.orange && o.seen) {
+    for (const o of M.cands || []) if (o.seen) {
       const [x0, y0] = P2(o.min.x, o.max.z), w = (o.max.x - o.min.x) * sc, h = (o.max.z - o.min.z) * sc;
       c.lineWidth = 2; c.strokeStyle = o === M.target ? '#ff3b00' : o.rejected ? '#7a8594' : '#ffb340'; c.strokeRect(x0 - 1, y0 - 1, w + 2, h + 2);
       if (o === M.target) { c.fillStyle = '#ff7a00'; c.fillRect(x0, y0, w, h); }
@@ -1537,7 +1686,7 @@ function hud() {
   el('rem').textContent = rem > 3600 ? (rem / 3600).toFixed(1) + ' h' : rem > 60 ? Math.floor(rem / 60) + ' min ' + Math.floor(rem % 60) + ' s' : Math.floor(rem) + ' s';
   el('flags').textContent = (S.radar ? 'ON' : 'OFF') + ' / ' + (S.auto || M.on ? 'ON' : 'OFF');
   if (WORLD === 'bld') {
-    const names = { IDLE: 'în așteptare', SCAN: 'scanare 360°', EXPLORE: 'explorare', VERIFY: 'verificare dimensiune', APPROACH: 'APROPIERE RAPIDĂ', ALIGN: 'orientare spre țintă', BEACON: 'ȚINTĂ GĂSITĂ – GIROFAR', FAIL: 'încheiată fără țintă', POP_GO: 'spre punct de observare', POP_UP: 'decolare (observare)', POP_SPIN: 'observare 360° din aer', POP_DN: 'aterizare', HOP: 'ZBOR PESTE OBSTACOL' };
+    const names = { IDLE: 'în așteptare', SCAN: 'scanare 360°', EXPLORE: 'explorare', VERIFY: 'clasificare radar', APPROACH: 'APROPIERE RAPIDĂ', ALIGN: 'orientare spre țintă', BEACON: 'ȚINTĂ GĂSITĂ – GIROFAR', FAIL: 'încheiată fără țintă', POP_GO: 'spre punct de observare', POP_UP: 'decolare (observare)', POP_SPIN: 'observare 360° din aer', POP_DN: 'aterizare', HOP: 'ZBOR PESTE OBSTACOL' };
     el('misState').textContent = 'Misiune: ' + names[M.state];
     el('misState').style.color = M.state === 'BEACON' ? '#ff8a2a' : M.state === 'FAIL' ? '#ff6b6b' : '#e8eef7';
     el('misT').textContent = M.t.toFixed(1) + ' s';
@@ -1561,7 +1710,7 @@ function runAllUI() {
     const rows = window.DRONA.runAll();
     el('resT').innerHTML = '<tr><th>Scenariu</th><th>Țintă</th><th>Rezultat</th><th>Detecție</th><th>Confirmare</th><th>Poziționare</th><th>Dist. finală</th><th>Salturi</th><th>Traseu</th><th>Energie</th></tr>' +
       rows.map(r => `<tr><td>${r.name}</td><td>${r.target}</td><td class="${r.ok && !r.wrong ? 'ok' : 'bad'}">${r.ok && !r.wrong ? 'REUȘIT' : 'EȘUAT'}</td><td>${f1(r.tDetect)}</td><td>${f1(r.tConfirm)}</td><td>${f1(r.tArrive)}</td><td>${r.finalDist ? r.finalDist.toFixed(2) + ' m' : '–'}</td><td>${r.hops}</td><td>${r.odo.toFixed(0)} m</td><td>${r.Wh.toFixed(2)} Wh</td></tr>`).join('');
-    el('resNote').textContent = `${rows.filter(r => r.ok && !r.wrong).length}/${rows.length} scenarii reușite · timpi în secunde de simulare · aceeași regulă: obiect portocaliu cu o dimensiune > 1,6 m, oprire la ~1 m, girofar. Salturi = zboruri peste obstacole răsturnate / moloz.`;
+    el('resNote').textContent = `${rows.filter(r => r.ok && !r.wrong).length}/${rows.length} scenarii reușite · timpi în secunde de simulare · aceeași regulă: manechin uman recunoscut doar cu radarul (cap îngust, umeri lați, volum), oprire la ~1 m, girofar. Salturi = zboruri peste obstacole răsturnate / moloz.`;
     setWorld('bld', curScn());
   }, 50);
 }
@@ -1592,11 +1741,33 @@ window.DRONA = {
     while (t < maxT && !['BEACON', 'FAIL'].includes(M.state)) { simTick(dt); t += dt; }
     const res = { seed, ok: M.state === 'BEACON', target: BLD.target.name, size: Math.max(BLD.target.max.x - BLD.target.min.x, BLD.target.max.y, BLD.target.max.z - BLD.target.min.z),
       tDetect: M.tDetect, tConfirm: M.tConfirm, tArrive: M.tArrive, finalDist: M.finalDist, odo: M.odo, Wh: (M.E0 - S.E) / 3600,
-      wrong: obstacles.filter(o => o.kind !== 'target' && o === M.target).length, state: M.state, pops: M.popN, hops: M.hopN, log: [...M.log].reverse(), cov: coverage() };
+      wrong: M.target && M.target.kind !== 'target' ? 1 : 0, wrongName: M.target && M.target.kind !== 'target' ? M.target.name : null, state: M.state, pops: M.popN, hops: M.hopN, log: [...M.log].reverse(), cov: coverage() };
     TEST.busy = false; rnd = Math.random;
     return res;
   },
-  watch(seed) { setWorld('bld', seed); missionStart(); }
+  watch(seed) { setWorld('bld', seed); missionStart(); },
+  // depanare: rulare pas cu pas
+  _lab(kind, views, dwell = 4, noise = 1) {   // laborator de clasificare: un singur obiect, privit din pozițiile date [dist, unghi°] → clasificare
+    TEST.busy = true; rnd = rng(noise); WORLD = 'bld'; clearWorld(); BLD.W = 12; BLD.D = 12; obstacles = BLD.obstacles;
+    const mk = { om: () => mannequin(0, 0, false), omRot: () => mannequin(0, 0, true), omArm: () => mannequin(0, 0, false, 'target', 'm', { armUp: true }),
+      carton: () => mannequin(0, 0, false, 'decoy', 'c', { flat: true }), cuier: () => coatRack(0, 0),
+      stalp: () => tallOther(0, 0, 0.25, 0.25, 1.8, 0x888888, 'stâlp'), dulap: () => tallOther(0, 0, 0.6, 0.45, 1.9, 0x888888, 'dulap'),
+      incendiu: () => tallOther(0, 0, 0.3, 0.6, 1.8, 0x888888, 'incendiu'), automat: () => tallOther(0, 0, 0.8, 0.5, 1.7, 0x888888, 'automat'),
+      tablou: () => tallOther(0, 0, 0.4, 0.8, 1.9, 0x888888, 'tablou'), info: () => tallOther(0, 0, 0.35, 0.35, 1.95, 0x888888, 'info') };
+    const g = mk[kind](); const G = g.isGroup ? g : g;
+    gridInit(); M.on = true; M.vAnchor = null; M.viewId = 0;
+    for (const o of [...obstacles, ...(BLD.groups || [])]) { o.hits = 0; o.pts = []; o.bmin = new THREE.Vector3(); o.bmax = new THREE.Vector3(); o.views = 0; o.vc = new Int16Array(8); }
+    const T = G.g || G; const out = [];
+    for (const [dist, deg] of views) {
+      const a = deg * Math.PI / 180; S.pos.set(Math.sin(a) * (dist + 0.15), R, Math.cos(a) * (dist + 0.15)); S.yaw = Math.atan2(-S.pos.x, -S.pos.z); S.pitch = S.roll = 0; S.mode = 'SOL'; S.radar = true;
+      for (let t = 0; t < dwell; t += 0.1) { radarAcc = 1; radarScan(0.1); }
+      out.push(classify(T).c);
+    }
+    M.on = false; TEST.busy = false; rnd = Math.random;
+    return { final: classify(T), seq: out };
+  },
+  _start(id, noise = 12345) { TEST.busy = true; rnd = rng(noise); setWorld('bld', id); missionStart(); },
+  _run(sec) { for (let t = 0; t < sec && !['BEACON', 'FAIL'].includes(M.state); t += 1 / 60) simTick(1 / 60); return { st: M.state, t: +M.t.toFixed(1), x: +S.pos.x.toFixed(2), z: +S.pos.z.toFixed(2), y: +S.pos.y.toFixed(2), mode: S.mode, E: +(S.E / 3600).toFixed(2), log: M.log[0], hop: M.hop ? [M.hop.phase, +M.hop.to.x.toFixed(2), +M.hop.to.y.toFixed(2)] : null }; }
 };
 let last = performance.now();
 function loop(now) {

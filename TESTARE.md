@@ -1,95 +1,98 @@
-# TESTARE – misiunea „găsește obiectul portocaliu > 1,6 m”
+# TESTARE – misiunea „găsește manechinul uman” (doar radar)
 
-Rezultatele testelor automate ale simulatorului DRONA pe cele 5 misiuni predefinite. Toate scenariile folosesc **același stimul și aceeași regulă de reacție**:
+Drona caută **un manechin uman** în 5 locații urbane, **fără cameră**: îl recunoaște numai după forma din norul de puncte al radarului, se oprește la **~1 m** de el și aprinde **girofarul**.
 
-1. drona explorează locația autonom, cu radarul (hartă de ocupare 0,15 m) și camera de culoare;
-2. un obiect portocaliu este acceptat numai dacă radarul măsoară o dimensiune **> 1,6 m** (verificare din două părți dacă e nevoie);
-3. drona se apropie și se oprește la **~1 m** de obiect, cu fața spre el;
-4. aprinde **girofarul**.
+În fiecare locație există **momeli cu formă asemănătoare** (siluetă de carton, cuier, stâlpi, dulapuri înalte, automate, tablouri electrice), **obiecte răsturnate care blochează intrări** și **moloz pe jos**. Un test e reușit doar dacă drona ajunge la manechin, fără să aprindă girofarul la o momeală, și se oprește la 0,7–1,3 m.
 
-În fiecare scenariu există **momeli** (obiecte portocalii mici și obiecte înalte de altă culoare), **obiecte răsturnate care blochează intrări** și **moloz pe jos**. Un test e reușit doar dacă drona ajunge la ținta corectă, fără să aprindă girofarul la o momeală, și se oprește la 0,7–1,3 m.
+## Manechinul
 
-## Obstacole răsturnate și moloz
+Modelat din părți separate, ca să aibă o „semnătură” radar realistă: picioare cu un spațiu de 8 cm între ele, trunchi 0,38 × 0,24 m, brațe pe lângă corp (lățime totală la umeri ~0,57 m), gât, cap 0,20 × 0,23 m; înălțime 1,75 m (2,0 m cu brațul ridicat).
 
-| Misiune | Intrări blocate | Moloz |
-|---|---|---|
-| Verificare clădire | dulap / bibliotecă / birou răsturnat în fața a 2 uși (una a încăperii-țintă) | ~22 bucăți + grămezi la uși |
-| Hală logistică | culoarul țintei închis la ambele capete: paleți răsturnați și raft prăbușit | ~22 bucăți + grămezi |
-| Parcare subterană | grindă de beton căzută peste accesul la nișa țintei; barieră și tablă căzute | ~26 bucăți + grămadă |
-| Intersecție urbană | stâlp de iluminat căzut și schelă prăbușită închid zona cu ținta; copac căzut | ~28 bucăți + grămadă |
-| Stație de metrou | capătul de vest al peronului închis de panouri publicitare căzute; bancă răsturnată | ~24 bucăți + grămadă |
+## Cum recunoaște radarul un om
 
-Molozul are două tipuri: bucăți de 6–16 cm (obstacole: drona urcă rostogolindu-se doar trepte de 2 cm) și fragmente plate sub 2 cm (doar vizuale, se pot traversa).
+1. **Candidat:** orice obiect cu înălțimea 1,4–2,05 m și amprentă mică (sub 0,95 m) e verificat de aproape.
+2. **Privire de aproape:** drona se oprește la ~1,6 m, orientată spre obiect, și adună ecouri 2,5–5 s (radarul dă un nor rar și zgomotos).
+3. **Profilul formei** (din ecourile adunate de aproape):
+   - **umerii:** cea mai lată felie orizontală sub cap, ≥ 0,36 m; din ea rezultă axa corpului;
+   - **capul:** ecourile din coloana centrală (±15 cm de axa corpului), în ultimii 20 cm – lățime ≤ 0,30 m, cu umerii ieșind ≥ 14 cm de ambele părți;
+   - **brațul ridicat:** o bandă îngustă (≤ 14 cm), separată de cap printr-un gol, care urcă ≥ 15 cm peste cap; altfel o parte de sus lată înseamnă dulap/cuier;
+   - **volumul:** brațele și capul sunt în alt plan decât trunchiul (adâncime 6,5–36 cm) – o siluetă de carton e plată (< 5 cm).
+4. **Confirmare din 2 direcții:** „om” se decide doar dacă forma apare în privirile dintr-un sector de ±45° **și** obiectul a fost văzut de aproape din direcții separate de ≥ 45°. Dacă e neclar, drona se mută în jurul obiectului; după 3 priviri neclare amână obiectul.
+5. **Respingere:** prea înalt, parte de sus prea lată, plat sau fără umeri (văzut din ≥ 135°).
 
-## Cum decide drona: rulare sau zbor
+## Laboratorul clasificatorului
 
-- **Percepție:** pe lângă radarul orizontal, un evantai înclinat 5° în jos detectează molozul. Pentru fiecare celulă a hărții, radarul reține cea mai joasă înălțime la care o rază a trecut liber peste ea și cel mai înalt ecou primit de acolo. O celulă e **obstacol scund** (se poate sări) doar dacă ambele valori sunt sub 0,9 m.
-- **Planificare cu cost:** rulare = 1 / celulă, zbor peste obstacol scund = 5 / celulă (≈ raportul de energie aer/sol). Zborul se alege doar dacă rularea e imposibilă sau de peste 2 ori mai lungă.
-- **Saltul (HOP):** decolare la înălțimea obstacolului + 0,3 m, zbor cu radarul frontal pe direcția de deplasare (dacă vede ceva înalt urcă; peste 1,5 m renunță și marchează obstacolul ca înalt), coborâre cu corecție de poziție. Dacă sub punctul de aterizare e un obstacol, mută punctul spre direcția de mers.
-- **Explorare peste obstacole:** dacă pe sol nu mai e nimic de explorat, drona zboară peste un obstacol scund spre zona necunoscută din spatele lui (ex. o ușă blocată).
-- **Siguranță:** dacă ajunge pe un obstacol sau rămâne blocată între obstacole, face o coborâre / un mic salt de eliberare.
+Fiecare obiect, singur, privit de radar de la 1,3 / 1,6 / 2,0 m din 12 direcții (36 de poziții), 4 s pe privire; a doua privire la 1,6 m, la 45° de prima (`DRONA._lab`).
+
+| Obiect | 2 priviri: om | nu | nesigur |
+|---|---|---|---|
+| manechin, brațe coborâte (umeri pe x) | 35 | 0 | 1 |
+| manechin, rotit 90° | 34 | 0 | 2 |
+| manechin cu brațul ridicat | 25 | 2 | 9 |
+| siluetă de carton (plată) | 0 | 28 | 8 |
+| cuier | 0 | 1 | 35 |
+| stâlp 0,25 m | 0 | 0 | 36 |
+| dulap 0,6 × 0,45 × 1,9 m | 0 | 29 | 7 |
+| dulap de incendiu 0,3 × 0,6 × 1,8 m | 0 | 33 | 3 |
+| automat de bilete 0,8 × 0,5 × 1,7 m | 0 | 35 | 1 |
+| tablou electric 0,4 × 0,8 × 1,9 m | 0 | 28 | 8 |
+| stâlp informativ 0,35 × 1,95 m | 0 | 20 | 16 |
+
+**0 momeli acceptate ca om.** Dintr-o singură privire clasificatorul nu decide niciodată „om” (evită confuziile cu dulapuri văzute în diagonală). Manechinul e recunoscut în 34–35 din 36 de poziții, cel cu brațul ridicat în 25; restul rămân „nesigur” și drona privește din nou.
 
 ## Scenarii
 
-| # | Misiune | Locație | Suprafață | Țintă (stimul) | Momeli |
-|---|---|---|---|---|---|
-| 1 | Verificare clădire – birouri | Clădire de birouri, 6 încăperi cu uși | 24 × 16 m | stâlp portocaliu 0,25 × 0,25 × 1,75 m | 2 obiecte portocalii mici, 2 dulapuri înalte |
-| 2 | Hală logistică | Hală logistică cu 8 rafturi de 2,4 m | 26 × 18 m | stivă de cutii 0,9 × 0,9 × 1,8 m | 2 lăzi portocalii, motostivuitor galben 2,1 m, stâlp de hală |
-| 3 | Parcare subterană | Parcare subterană, stâlpi și 16 mașini | 28 × 18 m | dulap de incendiu 0,8 × 0,35 × 1,8 m | 3 conuri, cutie de nisip portocalie, tablou electric gri 1,9 m |
-| 4 | Intersecție urbană | Intersecție cu 4 blocuri, mașini, autobuz, dubă | 32 × 24 m | gard de șantier 2,0 m lungime, 1,0 m înălțime | 3 conuri, container portocaliu 1,1 m, stâlpi, copaci, autobuz |
-| 5 | Stație de metrou | Peron cu coloane, bănci, automate, chioșc | 34 × 12 m | stâlp informativ 0,35 × 0,35 × 2,0 m | 2 coșuri portocalii, stâlp informativ gri 2,2 m, automate de bilete |
+| # | Misiune | Manechin | Momeli de formă | Obstacole |
+|---|---|---|---|---|
+| 1 | Verificare clădire – birouri | în picioare, într-o încăpere (uneori cu brațul ridicat) | cuier, stâlp, 2 dulapuri înalte | uși blocate de mobilier răsturnat, moloz |
+| 2 | Hală logistică | pe culoarul închis la ambele capete | dulap de scule, cuier, motostivuitor | paleți răsturnați, raft prăbușit, moloz |
+| 3 | Parcare subterană | cu brațul ridicat, în nișa dintre mașini | dulap de incendiu, tablou electric | grindă de beton căzută, moloz |
+| 4 | Intersecție urbană | ascuns după dubă | siluetă de carton, stâlpi, copaci | stâlp căzut, schelă prăbușită, moloz |
+| 5 | Stație de metrou | la capătul blocat al peronului | siluetă publicitară de carton, cuier, automate, stâlp informativ | panouri căzute, moloz |
 
 ## Rezultate – rulare de referință (zgomot radar 12345)
 
-| Misiune | Rezultat | Detecție | Confirmare dimensiune | Poziționat | Distanță finală | Salturi | Traseu | Energie |
+| Misiune | Rezultat | Primul ecou de siluetă | Recunoscut ca om | Poziționat | Distanță finală | Salturi | Traseu | Energie |
 |---|---|---|---|---|---|---|---|---|
-| Verificare clădire – birouri | ✅ REUȘIT | 16.3 s | 21.5 s | 22.8 s | 1.09 m | 0 | 27 m | 0.74 Wh |
-| Hală logistică | ✅ REUȘIT | 66.1 s | 93.6 s | 97.0 s | 1.11 m | 3 | 75 m | 4.06 Wh |
-| Parcare subterană | ✅ REUȘIT | 183.1 s | 205.2 s | 211.5 s | 1.05 m | 3 | 200 m | 8.04 Wh |
-| Intersecție urbană | ✅ REUȘIT | 104.6 s | 107.7 s | 113.3 s | 1.06 m | 1 | 119 m | 3.75 Wh |
-| Stație de metrou | ✅ REUȘIT | 33.6 s | 42.5 s | 46.5 s | 1.09 m | 1 | 32 m | 1.66 Wh |
+| Verificare clădire – birouri | ✅ REUȘIT | 21.9 s | 49.1 s | 50.4 s | 1.06 m | 3 | 18 m | 1.99 Wh |
+| Hală logistică | ✅ REUȘIT | 227.1 s | 240.2 s | 241.5 s | 1.06 m | 7 | 277 m | 9.22 Wh |
+| Parcare subterană | ✅ REUȘIT | 182.9 s | 206.0 s | 207.4 s | 1.07 m | 3 | 193 m | 7.23 Wh |
+| Intersecție urbană | ✅ REUȘIT | 88.6 s | 102.8 s | 103.6 s | 1.14 m | 1 | 119 m | 3.30 Wh |
+| Stație de metrou | ✅ REUȘIT | 58.3 s | 70.9 s | 71.9 s | 1.08 m | 1 | 47 m | 2.24 Wh |
 
-Timpii sunt în secunde de simulare, de la pornirea misiunii. Energia e din bateria de 17,8 Wh.
+## Robustețe – 6 semințe de zgomot radar × 5 scenarii
 
-## Robustețe – 8 semințe de zgomot radar × 5 scenarii
+**30/30 teste reușite, 0 ținte greșite.**
 
-**40/40 teste reușite, 0 ținte greșite.**
+| Misiune | Reușite | Timp poziționare (min / mediu / max) | Salturi |
+|---|---|---|---|
+| Verificare clădire – birouri | 6/6 | 30 / 38 / 50 s | 0–3 |
+| Hală logistică | 6/6 | 186 / 208 / 241 s | 3–7 |
+| Parcare subterană | 6/6 | 172 / 207 / 260 s | 3–9 |
+| Intersecție urbană | 6/6 | 99 / 108 / 127 s | 1–3 |
+| Stație de metrou | 6/6 | 72 / 106 / 151 s | 0–5 |
 
-| Misiune | Reușite | Timp poziționare (min / mediu / max) | Salturi (min–max) | Distanță finală |
-|---|---|---|---|---|
-| Verificare clădire – birouri | 8/8 | 18 / 22 / 27 s | 0–0 | 1.08 – 1.10 m |
-| Hală logistică | 8/8 | 94 / 137 / 189 s | 1–3 | 0.97 – 1.11 m |
-| Parcare subterană | 8/8 | 169 / 186 / 212 s | 1–3 | 1.00 – 1.09 m |
-| Intersecție urbană | 8/8 | 77 / 118 / 137 s | 1–2 | 0.96 – 1.08 m |
-| Stație de metrou | 8/8 | 45 / 46 / 47 s | 1–1 | 1.07 – 1.09 m |
+**Clădiri de birouri generate aleator** (manechin în picioare sau cu brațul ridicat, uși blocate, moloz): 18/20 reușite, 0 ținte greșite. Cele 2 eșecuri au fost depășiri ale limitei de 300 s.
 
-**Clădiri de birouri generate aleator** (cu uși blocate și moloz): 18/20 reușite, 0 ținte greșite. Cele 2 eșecuri au fost depășiri ale limitei de 300 s în clădiri unde camera-țintă era accesibilă doar prin zbor. Înainte de obstacole, rata era 49/50.
-
-Obstacolele lungesc misiunile: în hală, parcare și intersecție poziționarea durează acum 1,5–3,5 minute (față de ~1 minut fără obstacole), din cauza explorării suplimentare și a salturilor.
+Fără cameră, misiunile durează mai mult: fiecare obiect cu înălțime de om trebuie privit de aproape, de obicei din două direcții (~5–10 s pe obiect).
 
 ## Cum se rulează testele
 
-**În browser:** deschide simulatorul, introdu parola, apasă **T** sau butonul *Rulează toate testele*.
+**În browser:** deschide simulatorul, introdu parola, apasă **T** sau *Rulează toate testele*.
 
 **Din consola browserului:**
 ```js
-DRONA.runAll()               // toate cele 5 scenarii
-DRONA.runScenario('strada')   // un scenariu: cladire, depozit, parcare, strada, metrou
-DRONA.runTest(123456)         // o clădire de birouri aleatoare (sămânță)
+DRONA.runAll()                          // toate cele 5 scenarii
+DRONA.runScenario('parcare')            // un scenariu: cladire, depozit, parcare, strada, metrou
+DRONA.runTest(123456)                   // o clădire aleatoare
+DRONA._lab('dulap', [[1.6, 0], [1.6, 45]])  // laboratorul clasificatorului
 ```
 
-**Din linia de comandă (Node 20):**
-```bash
-npm install
-npx playwright install chromium
-npm test                    # rularea de referință
-NOISE=1,2,3,4,5 npm test    # mai multe semințe de zgomot radar
-```
-La fiecare push, GitHub Actions rulează testele automat (`.github/workflows/test.yml`).
+**Din linia de comandă (Node 20):** `npm install && npx playwright install chromium && npm test` (opțional `NOISE=1,2,3 npm test`). La fiecare push, GitHub Actions rulează testele (`.github/workflows/test.yml`).
 
 ## Limitări
 
-- Simularea fizică și senzorii sunt modele simplificate; parametrii dronei sunt estimări din proiect, nu măsurători.
-- Camera „AI” e modelată ca detecție ideală de culoare în câmpul vizual (±50°, 9 m, cu linie de vedere).
-- Verificarea „e ceva sub punctul de aterizare?” presupune un senzor orientat în jos (ex. ToF), care nu e încă în lista de componente.
-- Obiectele foarte subțiri (< 0,15 m) sunt greu de măsurat cu radarul la rezoluția hărții.
+- Radarul e simulat prin trasare de raze cu zgomot; un IWR6843 real are rezoluție unghiulară mult mai slabă (zeci de grade), deci forma se obține doar acumulând puncte din mai multe poziții – exact ce face drona, dar cu mai mult zgomot.
+- Manechinele sunt statice: radarul nu poate folosi respirația sau bătăile inimii (micro-Doppler), cum ar putea la oameni reali.
+- Doar poziția în picioare. Un manechin culcat sau așezat ar cere o scanare de sus (decolare și privire în jos).
+- Verificarea „e ceva sub punctul de aterizare?” presupune un senzor orientat în jos (ex. ToF).
