@@ -31,6 +31,8 @@ Pe telefon și tabletă apar butoane pe ecran; perspectiva se rotește trăgând
 
 Drona explorează autonom o locație urbană, cu radarul și camera. Caută un obiect portocaliu care are o dimensiune mai mare de 1,6 m, ignoră momelile, se oprește la ~1 m de el și aprinde girofarul.
 
+În toate scenariile sunt **obiecte răsturnate care blochează intrări** și **moloz pe jos**. Drona rulează cât se poate și **zboară peste obstacolele scunde** doar când drumul pe sol e blocat sau mult mai lung (zborul consumă de ~4 ori mai multă energie).
+
 | # | Misiune | Țintă |
 |---|---|---|
 | 1 | **Verificare clădire** – birouri, 6 încăperi | stâlp portocaliu 1,75 m |
@@ -41,7 +43,7 @@ Drona explorează autonom o locație urbană, cu radarul și camera. Caută un o
 
 Alegi misiunea din panoul din dreapta și apeși **G**. **T** rulează toate testele și afișează tabelul cu rezultate.
 
-**Rezultat: 50/50 teste reușite** (5 scenarii × 10 semințe de zgomot radar), 0 ținte greșite. Detalii în [TESTARE.md](TESTARE.md).
+**Rezultat: 40/40 teste reușite** pe cele 5 misiuni (8 semințe de zgomot radar), 0 ținte greșite; 18/20 pe clădiri aleatoare cu uși blocate. Detalii în [TESTARE.md](TESTARE.md).
 
 ![Testare automată](media/scenariu-all.png)
 
@@ -57,7 +59,7 @@ Alegi misiunea din panoul din dreapta și apeși **G**. **T** rulează toate tes
 - **Pe sol:** rezistență la rulare, pante, coliziuni, girație prin tracțiune diferențială.
 - **În aer:** mod asistat: comenzile dau înclinarea, iar Spațiu/Shift viteza verticală. Paletele de sub EDF se mișcă după comenzi.
 - **Radar:** 2 senzori la ±45°, câmp vizual de 130°, rază de 12 m, 10 cadre/s. Norul de puncte e rar și zgomotos, iar ecourile solului sunt filtrate.
-- **Misiune autonomă:** hartă de ocupare din radar, explorare de frontiere, zboruri scurte de observare (salt la 1,5 m și rotire 360°), verificarea dimensiunii din două părți, apropiere la 1 m.
+- **Misiune autonomă:** hartă de ocupare din radar, explorare de frontiere, salturi peste obstacole scunde (cost rulare 1 / zbor 5), zboruri scurte de observare (1,5 m, rotire 360°), verificarea dimensiunii din două părți, apropiere la 1 m.
 - **Energie:** 2× LiPo 4S 750 mAh (17,8 Wh utilizabili). Puterea consumată și autonomia sunt calculate în timp real.
 
 Parametrii (masă ~0,9 kg, tracțiune, putere) sunt **estimări** din proiectul de proiectare, nu măsurători.
